@@ -1,0 +1,145 @@
+export type Store = { name: string; domain: string; category: string };
+
+export const CATEGORY_KEYS = [
+  "beauty", "fashion", "books", "sports", "tech", "grooming", "home",
+  "food", "jewellery", "games", "plants", "art", "outdoor", "baby", "pets",
+] as const;
+
+// Lowest price we'll show. Anything cheaper is skipped (this also skips $0 freebies).
+export const MIN_PRICE = 5;
+
+// Skip products whose title contains any of these phrases
+export const SKIP_PHRASES = [
+  "gift card", "giftcard", "e-gift", "free gift", "gift wrap", "gift tag", "gift with purchase",
+];
+
+// Skip products whose title contains any of these whole words
+export const SKIP_WORDS = [
+  "sample", "samples", "échantillon", "tester", "test", "tournament", "ticket", "tickets",
+  "workshop", "donation", "shipping", "deposit", "warranty", "insurance", "subscription",
+  "gwp", "refill", "replacement", "mystery",
+];
+
+// Group A: free Shopify stores
+export const SHOPIFY_STORES: Store[] = [
+  // Beauty & skincare
+  { name: "Cheekbone Beauty", domain: "cheekbonebeauty.com", category: "beauty" },
+  { name: "Elate Cosmetics", domain: "elatecosmetics.ca", category: "beauty" },
+  { name: "Three Ships", domain: "threeshipsbeauty.com", category: "beauty" },
+  { name: "Lise Watier", domain: "www.watier.com", category: "beauty" },
+  { name: "Rocky Mountain Soap Co.", domain: "www.rockymountainsoap.com", category: "beauty" },
+  { name: "Saje", domain: "www.saje.com", category: "beauty" },
+
+  // Fashion & accessories
+  { name: "Oak + Fort", domain: "oakandfort.com", category: "fashion" },
+  { name: "Smash + Tess", domain: "smashtess.com", category: "fashion" },
+  { name: "Kotn", domain: "kotn.com", category: "fashion" },
+  { name: "Frank And Oak", domain: "www.frankandoak.com", category: "fashion" },
+  { name: "tentree", domain: "www.tentree.ca", category: "fashion" },
+  { name: "Naked & Famous Denim", domain: "www.nakedandfamousdenim.com", category: "fashion" },
+  { name: "Province of Canada", domain: "www.provinceofcanada.com", category: "fashion" },
+  { name: "Vessi", domain: "vessi.com", category: "fashion" },
+  { name: "Herschel", domain: "herschel.ca", category: "fashion" },
+
+  // Books & stationery
+  { name: "Wonder Pens", domain: "wonderpens.ca", category: "books" },
+  { name: "The Paper Place", domain: "shop.thepaperplace.ca", category: "books" },
+  { name: "Laywine's", domain: "laywines.com", category: "books" },
+  { name: "National Gallery Boutique", domain: "boutique.gallery.ca", category: "books" },
+
+  // Sports & fitness
+  { name: "Rival Boxing", domain: "rivalboxing.ca", category: "sports" },
+  { name: "Flaman Fitness", domain: "flamanfitness.com", category: "sports" },
+  { name: "Kit and Ace", domain: "kitandace.com", category: "sports" },
+  { name: "Mika Yoga Wear", domain: "mikayogawear.com", category: "sports" },
+
+  // Tech accessories
+  { name: "Pela Case", domain: "pelacase.ca", category: "tech" },
+  { name: "Deskhero", domain: "deskhero.ca", category: "tech" },
+  { name: "Matias", domain: "matias.store", category: "tech" },
+  { name: "Mech.land", domain: "mech.land", category: "tech" },
+
+  // Men's grooming
+  { name: "Kent of Inglewood", domain: "kentofinglewood.com", category: "grooming" },
+  { name: "Rocky Mountain Barber", domain: "rockymountainbarber.com", category: "grooming" },
+  { name: "TopHat Beard Co.", domain: "tophatbeardco.com", category: "grooming" },
+  { name: "Beard & Brawn", domain: "beardandbrawn.ca", category: "grooming" },
+  { name: "The Beard Struggle", domain: "thebeardstruggle.com", category: "grooming" },
+  { name: "Bushii", domain: "bushii.com", category: "grooming" },
+
+  // Home & kitchen
+  { name: "Vancouver Candle Co.", domain: "www.vancouvercandleco.com", category: "home" },
+  { name: "EQ3", domain: "www.eq3.com", category: "home" },
+  { name: "Abeego", domain: "abeego.com", category: "home" },
+  { name: "Paderno", domain: "www.paderno.com", category: "home" },
+  { name: "Umbra", domain: "umbra.com", category: "home" },
+  { name: "Hopson Grace", domain: "hopsongrace.com", category: "home" },
+  { name: "Fluf", domain: "fluf.ca", category: "home" },
+
+  // Chocolate, snacks & food
+  { name: "Phil & Sebastian", domain: "www.philsebastian.com", category: "food" },
+  { name: "Pilot Coffee Roasters", domain: "pilotcoffeeroasters.com", category: "food" },
+  { name: "DAVIDsTEA", domain: "www.davidstea.com", category: "food" },
+  { name: "Laura Secord", domain: "www.laurasecord.ca", category: "food" },
+  { name: "Hummingbird Chocolate", domain: "hummingbirdchocolate.com", category: "food" },
+  { name: "Cococo", domain: "cococochocolatiers.com", category: "food" },
+  { name: "JACEK", domain: "jacekchocolate.com", category: "food" },
+  { name: "Silk Road Spice", domain: "silkroadspices.ca", category: "food" },
+  { name: "SaltSpring Kitchen", domain: "saltspringkitchen.com", category: "food" },
+  { name: "Monogram Coffee", domain: "monogramcoffee.com", category: "food" },
+
+  // Jewellery
+  { name: "Hillberg & Berk", domain: "hillbergandberk.com", category: "jewellery" },
+  { name: "Pyrrha", domain: "pyrrha.com", category: "jewellery" },
+  { name: "Melanie Auld", domain: "melanieauld.com", category: "jewellery" },
+  { name: "Dean Davidson", domain: "deandavidson.com", category: "jewellery" },
+
+  // Games & hobbies
+  { name: "Board Game Bliss", domain: "www.boardgamebliss.com", category: "games" },
+  { name: "Mastermind Toys", domain: "www.mastermindtoys.com", category: "games" },
+  { name: "Cobble Hill Puzzles", domain: "cobblehillpuzzles.com", category: "games" },
+  { name: "Outset Media", domain: "outsetmedia.com", category: "games" },
+  { name: "JaCaRou Puzzles", domain: "jacaroupuzzles.com", category: "games" },
+
+  // Plants
+  { name: "Plant", domain: "plantshop.ca", category: "plants" },
+  { name: "The Botanist", domain: "thebotanistcalgary.com", category: "plants" },
+
+  // Art supplies
+  { name: "Opus", domain: "opusartsupplies.com", category: "art" },
+  { name: "DeSerres", domain: "deserres.ca", category: "art" },
+
+  // Outdoor & camping
+  { name: "Taiga Works", domain: "taigaworks.com", category: "outdoor" },
+  { name: "VPO", domain: "vpo.ca", category: "outdoor" },
+  { name: "Hennessy Hammock", domain: "hennessyhammock.com", category: "outdoor" },
+
+  // Baby
+  { name: "Mini Mioche", domain: "www.minimioche.com", category: "baby" },
+  { name: "Pehr", domain: "pehr.com", category: "baby" },
+  { name: "Loulou Lollipop", domain: "louloulollipop.ca", category: "baby" },
+  { name: "Kushies", domain: "kushies.com", category: "baby" },
+  { name: "Stonz", domain: "stonzwear.com", category: "baby" },
+
+  // Pets
+  { name: "Canada Pooch", domain: "canadapooch.com", category: "pets" },
+];
+
+// Group B: big retailers searched with Tavily (uses credits)
+export const TAVILY_RETAILERS: Record<string, string[]> = {
+  beauty: ["sephora.com", "shoppersdrugmart.ca", "well.ca"],
+  fashion: ["aritzia.com", "simons.ca", "roots.com"],
+  books: ["indigo.ca", "staples.ca", "bookoutlet.ca"],
+  sports: ["lululemon.com", "sportchek.ca", "sportinglife.ca", "runningroom.com", "golftown.com", "prohockeylife.com"],
+  tech: ["bestbuy.ca", "canadacomputers.com", "memoryexpress.com", "londondrugs.com", "dbrand.com"],
+  grooming: ["shoppersdrugmart.ca"],
+  home: ["canadiantire.ca", "leevalley.com", "structube.com", "urbanbarn.com", "kitchenstuffplus.com"],
+  food: ["purdys.com", "rogerschocolates.com", "bernardcallebaut.com"],
+  jewellery: ["birks.com", "mejuri.com", "peoplesjewellers.com"],
+  games: ["401games.ca", "toysrus.ca"],
+  plants: ["goldenacre.ca"],
+  art: [],
+  outdoor: ["mec.ca", "altitude-sports.com", "campersvillage.com", "atmosphere.ca"],
+  baby: ["snugglebugz.ca", "toysrus.ca"],
+  pets: [],
+};

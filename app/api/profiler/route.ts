@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { askGemini } from "@/lib/gemini";
+import { CATEGORY_KEYS } from "@/lib/stores";
 
 export async function POST(req: Request) {
   try {
@@ -35,14 +36,19 @@ Writing rules for the summary:
 - Never mention what was left out, excluded or avoided
 
 Search term rules:
-- Short phrases for real products that Canadian stores commonly sell
+- Use simple, everyday product words that stores put in product names (for example "mug", "candle", "notebook", "lip gloss", "puzzle", "toque")
+- 1 to 3 words each, no brand names, no adjectives like "luxury" or "premium"
 - Fit the occasion and stay within the budget
+
+Store category rules:
+- Pick 1 to 3 categories ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 
 Reply with JSON only, in this exact shape:
 {
   "summary": "the summary",
-  "categories": ["2 to 4 gift categories"],
-  "searchTerms": ["4 to 6 short product search phrases"],
+  "categories": ["2 to 4 gift categories in plain words"],
+  "searchTerms": ["5 to 8 short product search words"],
+  "storeCategories": ["1 to 3 from the list"],
   "isElectronics": true or false (true only if the best gifts are tech or gadgets)
 }`;
 
