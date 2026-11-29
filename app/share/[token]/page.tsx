@@ -13,6 +13,7 @@ const supabase = createClient();
 
 type SharedList = {
   name: string;
+  label: string | null;
   occasion: string | null;
   gifts: { occasion: string; product: Product; bought: boolean }[];
 };
@@ -33,7 +34,7 @@ function SharedPage() {
   }, [token]);
 
   const occasions = list ? [...new Set(list.gifts.map((g) => g.occasion))] : [];
-  const title = list ? `${list.name}'s ${list.occasion ?? "gift"} list` : "";
+  const title = list ? list.label ?? `${list.name}'s ${list.occasion ?? "gift"} list` : "";
 
   return (
     <div className="w-full">
@@ -79,7 +80,7 @@ function SharedPage() {
 
             {occasions.map((o) => (
               <section key={o} className="mt-10">
-                {list.occasion === null && <h2 className="font-display text-heading">{o}</h2>}
+                {occasions.length > 1 && <h2 className="font-display text-heading">{o}</h2>}
                 <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
                   {list.gifts
                     .filter((g) => g.occasion === o)

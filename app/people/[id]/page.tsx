@@ -20,6 +20,7 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
 import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats } from "@/lib/types";
 import AgentPanel from "@/components/AgentPanel";
 import ShareButton from "@/components/ShareButton";
+import ShareDialog from "@/components/ShareDialog";
 
 const supabase = createClient();
 
@@ -90,6 +91,7 @@ function PersonProfile() {
   const [editing, setEditing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [sharing, setSharing] = useState(false);
   const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
@@ -493,12 +495,20 @@ function PersonProfile() {
                   <span className="rounded-full bg-accent/10 px-3 py-1 text-meta font-medium text-accent">{person.age_range}</span>
                 )}
               </div>
-              <button
-                onClick={() => setEditing(true)}
-                className="rounded-full border border-line px-4 py-2 text-meta font-medium hover:border-brand hover:text-brand"
-              >
-                Edit profile
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => setSharing(true)}
+                  className="rounded-full bg-accent px-4 py-2 text-meta font-medium text-white hover:opacity-90"
+                >
+                  Share gifts
+                </button>
+                <button
+                  onClick={() => setEditing(true)}
+                  className="rounded-full border border-line px-4 py-2 text-meta font-medium hover:border-brand hover:text-brand"
+                >
+                  Edit profile
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 grid gap-4 text-meta sm:grid-cols-3">
@@ -1014,6 +1024,16 @@ function PersonProfile() {
               </section>
             </aside>
           </div>
+        )}
+        {sharing && (
+          <ShareDialog
+            person={person}
+            occasions={occasions}
+            kept={kept}
+            searches={searches}
+            hiddenUrls={hiddenUrls}
+            onClose={() => setSharing(false)}
+          />
         )}
       </main>
     </>
