@@ -1,5 +1,7 @@
 export const RELATIONSHIPS = ["Partner", "Family", "Friend", "Coworker", "Other"];
 
+export const GENDERS = ["Woman", "Man", "Non-binary"];
+
 export const AGE_RANGES = ["Under 13", "13–19", "20s", "30s", "40s", "50s", "60+"];
 
 // Occasion choices change based on the relationship

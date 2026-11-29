@@ -2,12 +2,21 @@
 
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import GiftCard, { GiftIcon } from "@/components/GiftCard";
 import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/components/PersonForm";
 import { occasionsFor } from "@/lib/occasions";
+import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
+import CartLoader from "@/components/CartLoader";
+
+const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
+  late: { label: "Past your need-by date", className: "bg-red-50 text-red-700" },
+  rush: { label: "Rush: favouring in-store pickup", className: "bg-accent text-white" },
+  soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
+  normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
+};
 import type { GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product } from "@/lib/types";
 
 const supabase = createClient();
@@ -53,6 +62,7 @@ function budgetFor(person: Person, occasion: string): number | null {
 function PersonProfile() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [email, setEmail] = useState<string | null>(null);
   const [person, setPerson] = useState<Person | null>(null);
@@ -90,11 +100,13 @@ function PersonProfile() {
         return;
       }
       setPerson(personRes.data);
-      setOccasion(occasionsFor(personRes.data.relationship)[0]);
+      const list = occasionsFor(personRes.data.relationship);
+      const fromLink = searchParams.get("occasion");
+      setOccasion(fromLink && list.includes(fromLink) ? fromLink : list[0]);
       setSearches(searchRes.data ?? []);
       setKept(keptRes.data ?? []);
     });
-  }, [id, router]);
+  }, [id, router, searchParams]);
 
   const occasionSearches = searches.filter((s) => s.occasion === occasion);
   const active = occasionSearches.find((s) => s.id === activeSearchId) ?? occasionSearches[0] ?? null;
@@ -144,7 +156,10 @@ function PersonProfile() {
     ]);
     const excludeUrls = [...new Set(seenProducts.map((p) => p.url))];
     const avoid = [...new Set(seenProducts.map((p) => p.title))].slice(0, 15);
-    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request };
+    // Conditional: how much time is left changes what the agents look for
+    const t = timingFor(occasion, person.occasion_settings);
+    const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
+    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request, timing };
 
     try {
       // Agent 1: Profiler
@@ -153,7 +168,7 @@ function PersonProfile() {
 
       // Agent 2: Product Scout
       setStep("scout");
-      const scout = await postJSON("/api/scout", { plan, excludeUrls });
+      const scout = await postJSON("/api/scout", { plan, excludeUrls, timing, gender: person.gender });
       let products: Product[] = scout.products ?? [];
       const extras: Product[] = scout.extras ?? [];
 
@@ -293,7 +308,9 @@ function PersonProfile() {
     return (
       <>
         <AppHeader email={email} />
-        <main className="mx-auto w-full max-w-6xl px-6 py-10 text-muted">Loading...</main>
+        <main className="mx-auto w-full max-w-6xl px-6 py-16">
+          <CartLoader label="Loading..." />
+        </main>
       </>
     );
   }
@@ -311,6 +328,19 @@ function PersonProfile() {
   ]);
   const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url));
   const stepIndex = step ? STEPS.findIndex((s) => s.key === step) : -1;
+  const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
+
+  // Download a calendar reminder for one week before the need-by date
+  function downloadReminder() {
+    if (!person || !currentTiming) return;
+    const blob = new Blob([calendarFile(person.name, occasion, currentTiming)], { type: "text/calendar" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${person.name.split(" ")[0]}-${occasion.replace(/\W+/g, "-")}-reminder.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   // Kept gifts grouped by occasion, for the All saved tab
   const keptOccasions = [...occasions, ...new Set(kept.map((k) => k.occasion))].filter(
@@ -353,6 +383,9 @@ function PersonProfile() {
                 <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
                   {person.relationship}
                 </span>
+                {person.gender && (
+                  <span className="rounded-full border border-line px-3 py-1 text-meta text-muted">{person.gender}</span>
+                )}
                 {person.age_range && (
                   <span className="rounded-full bg-accent/10 px-3 py-1 text-meta font-medium text-accent">{person.age_range}</span>
                 )}
@@ -521,6 +554,41 @@ function PersonProfile() {
                     : "WrapWise plans gift ideas from their interests, then searches Canadian stores."}
                 </p>
 
+                {currentTiming ? (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-paper px-4 py-3">
+                    <div className="text-meta">
+                      <p className="text-ink">
+                        <span className="font-semibold">{occasion}</span> is {formatDay(currentTiming.occasionDate)} (
+                        {inDays(currentTiming.daysUntilOccasion)})
+                      </p>
+                      {currentTiming.needBy.getTime() !== currentTiming.occasionDate.getTime() && (
+                        <p className="text-muted">
+                          You want it by {formatDay(currentTiming.needBy)}, {inDays(currentTiming.daysLeft)}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-3 py-1 text-meta font-medium ${URGENCY[currentTiming.urgency].className}`}>
+                        {URGENCY[currentTiming.urgency].label}
+                      </span>
+                      <button
+                        onClick={downloadReminder}
+                        className="rounded-full border border-line bg-white px-3 py-1 text-meta font-medium hover:border-brand hover:text-brand"
+                      >
+                        Add reminder to calendar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-meta text-muted">
+                    No date set for {occasion}.{" "}
+                    <button onClick={() => setEditing(true)} className="font-medium text-brand hover:underline">
+                      Add a date
+                    </button>{" "}
+                    to get reminders and time-aware picks.
+                  </p>
+                )}
+
                 <label className="mt-5 block text-meta font-medium">
                   Anything specific this time? (optional)
                   <input
@@ -541,15 +609,20 @@ function PersonProfile() {
                 </button>
 
                 {step && (
-                  <ol className="mt-5 space-y-2 text-meta">
-                    {STEPS.map((s, i) => (
-                      <li key={s.key} className={i <= stepIndex ? "text-ink" : "text-muted/60"}>
-                        <span className="mr-2 inline-block w-4">{i < stepIndex ? "✓" : i === stepIndex ? "•" : ""}</span>
-                        {s.label}
-                        {i === stepIndex && "..."}
-                      </li>
-                    ))}
-                  </ol>
+                  <div className="mt-6 flex flex-col items-center gap-4 rounded-xl bg-paper py-6 sm:flex-row sm:justify-center sm:gap-10">
+                    <CartLoader size={110} />
+                    <ol className="space-y-1.5 text-meta">
+                      {STEPS.map((s, i) => (
+                        <li key={s.key} className={i <= stepIndex ? "text-ink" : "text-muted/60"}>
+                          <span className="mr-2 inline-block w-4 text-accent">
+                            {i < stepIndex ? "✓" : i === stepIndex ? "•" : ""}
+                          </span>
+                          {s.label}
+                          {i === stepIndex && "..."}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 )}
 
                 {error && <p className="mt-4 text-meta text-red-600">{error}</p>}

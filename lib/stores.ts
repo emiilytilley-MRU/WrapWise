@@ -1,4 +1,5 @@
-export type Store = { name: string; domain: string; category: string };
+// audience: who the store mainly sells to, so we can skip it when it clearly won't fit
+export type Store = { name: string; domain: string; category: string; audience?: "women" | "men" };
 
 export const CATEGORY_KEYS = [
   "beauty", "fashion", "books", "sports", "tech", "grooming", "home",
@@ -31,7 +32,7 @@ export const SHOPIFY_STORES: Store[] = [
 
   // Fashion & accessories
   { name: "Oak + Fort", domain: "oakandfort.com", category: "fashion" },
-  { name: "Smash + Tess", domain: "smashtess.com", category: "fashion" },
+  { name: "Smash + Tess", domain: "smashtess.com", category: "fashion", audience: "women" },
   { name: "Kotn", domain: "kotn.com", category: "fashion" },
   { name: "Frank And Oak", domain: "www.frankandoak.com", category: "fashion" },
   { name: "tentree", domain: "www.tentree.ca", category: "fashion" },
@@ -50,7 +51,7 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Rival Boxing", domain: "rivalboxing.ca", category: "sports" },
   { name: "Flaman Fitness", domain: "flamanfitness.com", category: "sports" },
   { name: "Kit and Ace", domain: "kitandace.com", category: "sports" },
-  { name: "Mika Yoga Wear", domain: "mikayogawear.com", category: "sports" },
+  { name: "Mika Yoga Wear", domain: "mikayogawear.com", category: "sports", audience: "women" },
 
   // Tech accessories
   { name: "Pela Case", domain: "pelacase.ca", category: "tech" },
@@ -59,11 +60,11 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Mech.land", domain: "mech.land", category: "tech" },
 
   // Men's grooming
-  { name: "Kent of Inglewood", domain: "kentofinglewood.com", category: "grooming" },
-  { name: "Rocky Mountain Barber", domain: "rockymountainbarber.com", category: "grooming" },
-  { name: "TopHat Beard Co.", domain: "tophatbeardco.com", category: "grooming" },
-  { name: "Beard & Brawn", domain: "beardandbrawn.ca", category: "grooming" },
-  { name: "The Beard Struggle", domain: "thebeardstruggle.com", category: "grooming" },
+  { name: "Kent of Inglewood", domain: "kentofinglewood.com", category: "grooming", audience: "men" },
+  { name: "Rocky Mountain Barber", domain: "rockymountainbarber.com", category: "grooming", audience: "men" },
+  { name: "TopHat Beard Co.", domain: "tophatbeardco.com", category: "grooming", audience: "men" },
+  { name: "Beard & Brawn", domain: "beardandbrawn.ca", category: "grooming", audience: "men" },
+  { name: "The Beard Struggle", domain: "thebeardstruggle.com", category: "grooming", audience: "men" },
   { name: "Bushii", domain: "bushii.com", category: "grooming" },
 
   // Home & kitchen
@@ -88,10 +89,10 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Monogram Coffee", domain: "monogramcoffee.com", category: "food" },
 
   // Jewellery
-  { name: "Hillberg & Berk", domain: "hillbergandberk.com", category: "jewellery" },
+  { name: "Hillberg & Berk", domain: "hillbergandberk.com", category: "jewellery", audience: "women" },
   { name: "Pyrrha", domain: "pyrrha.com", category: "jewellery" },
-  { name: "Melanie Auld", domain: "melanieauld.com", category: "jewellery" },
-  { name: "Dean Davidson", domain: "deandavidson.com", category: "jewellery" },
+  { name: "Melanie Auld", domain: "melanieauld.com", category: "jewellery", audience: "women" },
+  { name: "Dean Davidson", domain: "deandavidson.com", category: "jewellery", audience: "women" },
 
   // Games & hobbies
   { name: "Board Game Bliss", domain: "www.boardgamebliss.com", category: "games" },

@@ -65,7 +65,17 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls } = await req.json();
+    const { plan, excludeUrls, timing, gender } = await req.json();
+
+    // Conditional: skip products labelled for a different gender
+    const wrongGender = (title: string) => {
+      const t = title.toLowerCase();
+      if (gender === "Man") return /\b(women'?s?|woman|ladies|lady|girls?'?s?)\b/.test(t);
+      if (gender === "Woman") return /(^|[^o])\b(men'?s?|man's|boys?'?s?)\b/.test(t) && !/\bwomen/.test(t);
+      return false;
+    };
+    // Conditional: when time is short, lean on big retailers with in-store pickup
+    const rush = timing?.urgency === "rush" || timing?.urgency === "late";
     const budgetMax: number = plan.budgetMax ?? 50;
     const exclude = new Set<string>(Array.isArray(excludeUrls) ? excludeUrls : []);
 
@@ -91,8 +101,13 @@ export async function POST(req: Request) {
     });
 
     // Pick stores for each idea, then download each store only once
+    // Skip stores that mainly sell to a different gender
+    const fitsGender = (s: Store) =>
+      !s.audience || (gender === "Man" ? s.audience === "men" : gender === "Woman" ? s.audience === "women" : true);
     const ideaStores: Store[][] = ideas.map((i) =>
-      interleave(i.storeCategories.map((c) => SHOPIFY_STORES.filter((s) => s.category === c))).slice(0, STORES_PER_IDEA)
+      interleave(
+        i.storeCategories.map((c) => SHOPIFY_STORES.filter((s) => s.category === c && fitsGender(s)))
+      ).slice(0, STORES_PER_IDEA)
     );
     const uniqueStores = [...new Map(ideaStores.flat().map((s) => [s.domain, s])).values()].slice(0, MAX_TOTAL_STORES);
     const catalog = await loadStores(uniqueStores);
@@ -122,13 +137,14 @@ export async function POST(req: Request) {
     // search the big retailers for that idea with Tavily
     const needsTavily = ideas
       .map((idea, k) => ({ idea, k }))
-      .filter(({ idea, k }) => perIdea[k].length < 2 || idea.isElectronics)
-      .slice(0, MAX_TAVILY_SEARCHES);
+      .filter(({ idea, k }) => rush || perIdea[k].length < 2 || idea.isElectronics)
+      .slice(0, rush ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
 
     await Promise.all(
       needsTavily.map(async ({ idea, k }) => {
         const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
-        const extra = (await searchTavily(idea.idea, domains, 5))
+        const query = rush ? `${idea.idea} in store pickup` : idea.idea;
+        const extra = (await searchTavily(query, domains, 5))
           .filter(
             (p) =>
               !exclude.has(p.url) &&
@@ -139,17 +155,24 @@ export async function POST(req: Request) {
           )
           .slice(0, 3)
           .map((p) => ({ ...p, idea: idea.idea }));
-        perIdea[k].push(...extra);
+        // In a rush, put big-retailer results first
+        if (rush) perIdea[k].unshift(...extra);
+        else perIdea[k].push(...extra);
       })
     );
 
     // Combine so every idea is represented, with no duplicates
     const seen = new Set<string>();
-    const all = interleave(perIdea).filter((p) => {
-      if (seen.has(p.url)) return false;
-      seen.add(p.url);
-      return true;
-    });
+    const all = interleave(perIdea)
+      .filter((p) => !wrongGender(p.title))
+      .filter((p) => {
+        if (seen.has(p.url)) return false;
+        seen.add(p.url);
+        return true;
+      })
+      .map((p) =>
+        rush && p.source === "shopify" ? { ...p, shipNote: "Ships from a small online shop. Check delivery time." } : p
+      );
 
     const bundles = makeBundles(all.filter((p) => p.source === "shopify"), budgetMax);
     const singles = all.filter((p) => p.price === null || p.price >= budgetMax * SOLO_MIN_SHARE);

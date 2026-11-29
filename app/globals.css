@@ -45,3 +45,24 @@ body {
   font-weight: 700;
   letter-spacing: -0.02em;
 }
+
+/* Loading animation: gifts drop into the WrapWise cart */
+@keyframes ww-drop {
+  0% { transform: translateY(-16px); opacity: 0; }
+  12% { opacity: 1; }
+  42% { transform: translateY(46px); opacity: 1; }
+  82% { transform: translateY(46px); opacity: 1; }
+  100% { transform: translateY(46px); opacity: 0; }
+}
+@keyframes ww-bump {
+  0%, 40%, 100% { transform: translateY(0); }
+  48% { transform: translateY(2px); }
+  56% { transform: translateY(0); }
+}
+.ww-drop { animation: ww-drop 2.7s ease-in infinite; opacity: 0; }
+.ww-drop-2 { animation-delay: 0.7s; }
+.ww-drop-3 { animation-delay: 1.4s; }
+.ww-cart, .ww-wheel { animation: ww-bump 0.8s ease-in-out infinite; transform-box: fill-box; }
+@media (prefers-reduced-motion: reduce) {
+  .ww-drop, .ww-cart, .ww-wheel { animation: none; opacity: 1; }
+}

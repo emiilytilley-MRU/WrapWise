@@ -6,7 +6,9 @@ export type Person = {
   interests: string | null;
   dislikes: string | null;
   age_range: string | null;
+  gender: string | null;
   occasion_budgets: Record<string, number> | null;
+  occasion_settings: Record<string, { date?: string; leadDays?: number }> | null;
   created_at?: string;
 };
 
@@ -16,6 +18,7 @@ export type Idea = {
   searchTerms: string[];
   storeCategories: string[];
   isElectronics: boolean;
+  mustInclude?: string[];
 };
 
 export type Plan = {
@@ -35,6 +38,7 @@ export type Product = {
   url: string;
   image: string | null;
   idea?: string;
+  shipNote?: string;
 };
 
 export type Bundle = { items: Product[]; total: number };

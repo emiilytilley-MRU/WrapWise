@@ -7,6 +7,30 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import PersonForm, { toPersonRow, type PersonValues } from "@/components/PersonForm";
 import type { Person } from "@/lib/types";
+import { occasionsFor } from "@/lib/occasions";
+import { formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
+import CartLoader from "@/components/CartLoader";
+
+type Upcoming = { person: Person; occasion: string; timing: Timing };
+
+// Every occasion with a known date, soonest first
+function upcomingFor(people: Person[]): Upcoming[] {
+  const list: Upcoming[] = [];
+  for (const person of people) {
+    for (const occasion of occasionsFor(person.relationship)) {
+      const timing = timingFor(occasion, person.occasion_settings);
+      if (timing) list.push({ person, occasion, timing });
+    }
+  }
+  return list.sort((a, b) => a.timing.daysLeft - b.timing.daysLeft);
+}
+
+const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
+  late: { label: "Past your need-by date", className: "bg-red-50 text-red-700" },
+  rush: { label: "Rush", className: "bg-accent text-white" },
+  soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
+  normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
+};
 
 const supabase = createClient();
 
@@ -74,6 +98,7 @@ export default function PeoplePage() {
             <PersonForm
               title="Add a person"
               submitLabel="Save and find gifts"
+              showOccasionBudgets
               saving={saving}
               error={error}
               onSubmit={handleAdd}
@@ -83,6 +108,50 @@ export default function PeoplePage() {
         )}
 
         {!showForm && error && <p className="mt-6 text-meta text-red-600">{error}</p>}
+
+        {!loaded && (
+          <div className="mt-16">
+            <CartLoader label="Loading your people..." />
+          </div>
+        )}
+
+        {/* Coming up: next occasions across everyone, within 60 days */}
+        {loaded && !showForm && upcomingFor(people).filter((u) => u.timing.daysUntilOccasion <= 60).length > 0 && (
+          <section className="mt-10">
+            <h2 className="font-display text-heading">Coming up</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {upcomingFor(people)
+                .filter((u) => u.timing.daysUntilOccasion <= 60)
+                .slice(0, 6)
+                .map(({ person, occasion, timing }) => (
+                  <Link
+                    key={`${person.id}-${occasion}`}
+                    href={`/people/${person.id}?occasion=${encodeURIComponent(occasion)}`}
+                    className="flex flex-col gap-2 rounded-2xl border border-line bg-white p-5 shadow-sm transition hover:border-brand hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-subheading font-semibold">{person.name.split(" ")[0]}&apos;s {occasion}</p>
+                        <p className="text-meta text-muted">
+                          {formatDay(timing.occasionDate)} · {inDays(timing.daysUntilOccasion)}
+                        </p>
+                      </div>
+                      <span className={`whitespace-nowrap rounded-full px-3 py-1 text-meta font-medium ${URGENCY[timing.urgency].className}`}>
+                        {URGENCY[timing.urgency].label}
+                      </span>
+                    </div>
+                    {timing.needBy.getTime() !== timing.occasionDate.getTime() && (
+                      <p className="text-meta text-ink">
+                        Need it by {formatDay(timing.needBy)} ({inDays(timing.daysLeft)})
+                      </p>
+                    )}
+                  </Link>
+                ))}
+            </div>
+          </section>
+        )}
+
+        {loaded && people.length > 0 && !showForm && <h2 className="mt-12 font-display text-heading">Everyone</h2>}
 
         {loaded && people.length === 0 && !showForm && (
           <div className="mt-10 rounded-2xl border border-dashed border-line bg-white p-10 text-center">
@@ -105,7 +174,7 @@ export default function PeoplePage() {
                 </span>
               </div>
               <p className="mt-3 text-meta text-muted">
-                {[p.age_range, p.budget !== null ? `Budget up to $${p.budget}` : null].filter(Boolean).join(" · ")}
+                {[p.gender, p.age_range, p.budget !== null ? `Budget up to $${p.budget}` : null].filter(Boolean).join(" · ")}
               </p>
               {p.interests && (
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -121,6 +190,14 @@ export default function PeoplePage() {
                     ))}
                 </div>
               )}
+              {(() => {
+                const next = upcomingFor([p])[0];
+                return next ? (
+                  <p className="mt-4 text-meta text-ink">
+                    Next: <span className="font-semibold">{next.occasion}</span> {inDays(next.timing.daysUntilOccasion)}
+                  </p>
+                ) : null;
+              })()}
               <p className="mt-5 text-meta font-medium text-accent">View gifts →</p>
             </Link>
           ))}

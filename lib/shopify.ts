@@ -9,6 +9,7 @@ export type Product = {
   source: "shopify" | "tavily";
   score: number;
   idea?: string;
+  shipNote?: string;
 };
 
 export type ShopifyProduct = {

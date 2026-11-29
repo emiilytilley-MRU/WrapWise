@@ -38,13 +38,19 @@ export async function POST(req: Request) {
       .join("\n");
 
     const request = String(person.request ?? "").trim();
+    const timing = person.timing as { urgency: string; needBy: string } | null;
     const about = `Name: ${person.name}
 Relationship: ${person.relationship}
 Age range: ${person.age_range ?? "not given"}
+Gender: ${person.gender ?? "not given"}
 Occasion: ${person.occasion}
 Interests: ${person.interests ?? "not given"}
 Dislikes: ${person.dislikes ?? "none"}
-Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}` : ""}`;
+Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}` : ""}${
+      timing && (timing.urgency === "rush" || timing.urgency === "late")
+        ? `\nTime: needed by ${timing.needBy}, very soon. Prefer products from big retailers (store names ending in .ca or .com) over small online shops.`
+        : ""
+    }`;
 
     // Agent 3: Review Analyst — checks every product for fit
     const reviewPrompt = `You are the Review Analyst agent for WrapWise, a Canadian gift-finding app.
@@ -65,6 +71,7 @@ Set "keep" to false if the product:
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)
 - has a title that isn't in English
+- is clothing, shoes or accessories made for a different gender than theirs (when their gender is given)
 - is basically a duplicate of a better item in the list
 
 Reply with JSON only, in this exact shape:
