@@ -1,16 +1,37 @@
 import { NextResponse } from "next/server";
-import { SHOPIFY_STORES, TAVILY_RETAILERS, CATEGORY_KEYS, MIN_PRICE, type Store } from "@/lib/stores";
-import { keywordsFrom, searchShopify, isSkippable, type Product } from "@/lib/shopify";
+import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, type Store } from "@/lib/stores";
+import { keywordsFrom, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
 import { searchTavily } from "@/lib/tavily";
 
 export const maxDuration = 60;
 
-const MAX_STORES = 12;
-const ENOUGH_RESULTS = 6;
+const STORES_PER_IDEA = 6;
+const MAX_TOTAL_STORES = 18;
+const PRODUCTS_PER_IDEA = 4;
+const MAX_TAVILY_SEARCHES = 3; // keeps credit use low
 const SOLO_MIN_SHARE = 0.3; // items under 30% of the budget only show up in pairs
 const MAX_PAIRS = 3;
 
+type Idea = {
+  interest: string;
+  idea: string;
+  searchTerms: string[];
+  storeCategories: string[];
+  isElectronics: boolean;
+  mustInclude?: string[];
+};
+
 type Bundle = { items: Product[]; total: number };
+
+// Take one item from each list in turn, so every list is represented
+function interleave<T>(lists: T[][]): T[] {
+  const out: T[] = [];
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest; i++) {
+    for (const list of lists) if (list[i] !== undefined) out.push(list[i]);
+  }
+  return out;
+}
 
 // Pair up cheaper items so two gifts together fit the budget
 function makeBundles(products: Product[], budgetMax: number): Bundle[] {
@@ -24,7 +45,7 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
       const total = (a.price as number) + (b.price as number);
       if (total > budgetMax || total < budgetMax * 0.5) continue;
       if (a.title === b.title) continue;
-      const variety = a.store !== b.store ? 1 : 0;
+      const variety = (a.store !== b.store ? 1 : 0) + (a.idea !== b.idea ? 2 : 0);
       pairs.push({ items: [a, b], total, score: a.score + b.score + variety });
     }
   }
@@ -44,49 +65,102 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, interests } = await req.json();
+    const { plan, excludeUrls } = await req.json();
     const budgetMax: number = plan.budgetMax ?? 50;
+    const exclude = new Set<string>(Array.isArray(excludeUrls) ? excludeUrls : []);
 
-    let categories: string[] = (plan.storeCategories ?? []).filter((c: string) =>
-      (CATEGORY_KEYS as readonly string[]).includes(c)
+    // Use the Profiler's gift ideas (or one general idea if there are none)
+    let ideas: Idea[] =
+      Array.isArray(plan.ideas) && plan.ideas.length > 0
+        ? plan.ideas
+        : [
+            {
+              interest: "",
+              idea: "gift",
+              searchTerms: plan.searchTerms ?? [],
+              storeCategories: plan.storeCategories ?? [],
+              isElectronics: Boolean(plan.isElectronics),
+            },
+          ];
+
+    // Conditional: electronics ideas always include tech stores
+    ideas = ideas.map((i) => {
+      let cats = i.storeCategories.length > 0 ? i.storeCategories : ["home"];
+      if (i.isElectronics && !cats.includes("tech")) cats = ["tech", ...cats];
+      return { ...i, storeCategories: cats };
+    });
+
+    // Pick stores for each idea, then download each store only once
+    const ideaStores: Store[][] = ideas.map((i) =>
+      interleave(i.storeCategories.map((c) => SHOPIFY_STORES.filter((s) => s.category === c))).slice(0, STORES_PER_IDEA)
+    );
+    const uniqueStores = [...new Map(ideaStores.flat().map((s) => [s.domain, s])).values()].slice(0, MAX_TOTAL_STORES);
+    const catalog = await loadStores(uniqueStores);
+
+    // Search each idea separately
+    const perIdea: Product[][] = ideas.map((idea, k) => {
+      const keywords = keywordsFrom(idea.searchTerms);
+      const found = ideaStores[k]
+        .flatMap((s) =>
+          matchStore(s, catalog.get(s.domain) ?? [], keywords, budgetMax, idea.idea, idea.mustInclude ?? [])
+        )
+        .filter((p) => !exclude.has(p.url))
+        .sort((a, b) => b.score - a.score);
+
+      const perStore: Record<string, number> = {};
+      const picked: Product[] = [];
+      for (const p of found) {
+        if ((perStore[p.store] ?? 0) >= 2) continue; // max 2 per store per idea
+        perStore[p.store] = (perStore[p.store] ?? 0) + 1;
+        picked.push(p);
+        if (picked.length >= PRODUCTS_PER_IDEA) break;
+      }
+      return picked;
+    });
+
+    // Conditional: if an idea found fewer than 2 products (or it's electronics),
+    // search the big retailers for that idea with Tavily
+    const needsTavily = ideas
+      .map((idea, k) => ({ idea, k }))
+      .filter(({ idea, k }) => perIdea[k].length < 2 || idea.isElectronics)
+      .slice(0, MAX_TAVILY_SEARCHES);
+
+    await Promise.all(
+      needsTavily.map(async ({ idea, k }) => {
+        const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
+        const extra = (await searchTavily(idea.idea, domains, 5))
+          .filter(
+            (p) =>
+              !exclude.has(p.url) &&
+              !isSkippable(p.title) &&
+              ((idea.mustInclude ?? []).length === 0 ||
+                (idea.mustInclude ?? []).some((w) => `${p.title} ${p.url}`.toLowerCase().includes(w))) &&
+              (p.price === null || (p.price >= MIN_PRICE && p.price <= budgetMax))
+          )
+          .slice(0, 3)
+          .map((p) => ({ ...p, idea: idea.idea }));
+        perIdea[k].push(...extra);
+      })
     );
 
-    // Conditional: electronics gifts always include tech stores
-    if (plan.isElectronics && !categories.includes("tech")) categories.unshift("tech");
-    if (categories.length === 0) categories = ["home", "food"];
+    // Combine so every idea is represented, with no duplicates
+    const seen = new Set<string>();
+    const all = interleave(perIdea).filter((p) => {
+      if (seen.has(p.url)) return false;
+      seen.add(p.url);
+      return true;
+    });
 
-    // Mix stores from each category evenly, up to MAX_STORES
-    const byCategory = categories.map((c) => SHOPIFY_STORES.filter((s) => s.category === c));
-    const stores: Store[] = [];
-    for (let i = 0; stores.length < MAX_STORES && byCategory.some((list) => i < list.length); i++) {
-      for (const list of byCategory) {
-        if (list[i] && stores.length < MAX_STORES) stores.push(list[i]);
-      }
-    }
-
-    const keywords = keywordsFrom([...(plan.searchTerms ?? []), interests ?? ""]);
-    const found = await searchShopify(stores, keywords, budgetMax, 20);
-
-    const bundles = makeBundles(found, budgetMax);
-    let singles = found.filter((p) => p.price === null || p.price >= budgetMax * SOLO_MIN_SHARE).slice(0, 12);
-    let usedTavily = false;
-
-    // Conditional: electronics, or not enough free matches, so search big retailers too
-    if (plan.isElectronics || singles.length < ENOUGH_RESULTS) {
-      const domains = [...new Set(categories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
-      const query = `${(plan.searchTerms ?? []).slice(0, 2).join(" or ")} gift`;
-      const extra = (await searchTavily(query, domains)).filter(
-        (p) => !isSkippable(p.title) && (p.price === null || (p.price >= MIN_PRICE && p.price <= budgetMax))
-      );
-      singles = [...singles, ...extra];
-      usedTavily = extra.length > 0;
-    }
+    const bundles = makeBundles(all.filter((p) => p.source === "shopify"), budgetMax);
+    const singles = all.filter((p) => p.price === null || p.price >= budgetMax * SOLO_MIN_SHARE);
+    // Cheaper items aren't shown alone, but the Curator can use them in themed gift sets
+    const extras = all.filter((p) => p.price !== null && p.price < budgetMax * SOLO_MIN_SHARE);
 
     return NextResponse.json({
       products: singles,
       bundles,
-      storesSearched: stores.map((s) => s.name),
-      usedTavily,
+      extras,
+      usedTavily: needsTavily.length > 0,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Product Scout failed";

@@ -1,0 +1,733 @@
+"use client";
+
+import Link from "next/link";
+import { Suspense, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import AppHeader from "@/components/AppHeader";
+import GiftCard, { GiftIcon } from "@/components/GiftCard";
+import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/components/PersonForm";
+import { occasionsFor } from "@/lib/occasions";
+import type { GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product } from "@/lib/types";
+
+const supabase = createClient();
+
+const ALL_SAVED = "__all__";
+
+type Step = "plan" | "scout" | "curate" | "save";
+
+const STEPS: { key: Step; label: string }[] = [
+  { key: "plan", label: "Planning gift ideas" },
+  { key: "scout", label: "Searching Canadian stores" },
+  { key: "curate", label: "Reviewing and picking favourites" },
+  { key: "save", label: "Saving results" },
+];
+
+async function postJSON(url: string, body: unknown) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong");
+  return data;
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function splitList(text: string | null): string[] {
+  return (text ?? "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+// The budget for an occasion: its own budget if set, otherwise the usual budget
+function budgetFor(person: Person, occasion: string): number | null {
+  return person.occasion_budgets?.[occasion] ?? person.budget;
+}
+
+function PersonProfile() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+
+  const [email, setEmail] = useState<string | null>(null);
+  const [person, setPerson] = useState<Person | null>(null);
+  const [searches, setSearches] = useState<GiftSearch[]>([]);
+  const [kept, setKept] = useState<KeptGift[]>([]);
+  const [occasion, setOccasion] = useState("");
+  const [activeSearchId, setActiveSearchId] = useState<string | null>(null);
+  const [request, setRequest] = useState("");
+  const [step, setStep] = useState<Step | null>(null);
+  const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+
+  // Load the person, their saved searches and kept gifts
+  useEffect(() => {
+    supabase.auth.getUser().then(async ({ data }) => {
+      if (!data.user) {
+        router.push("/login");
+        return;
+      }
+      setEmail(data.user.email ?? "");
+
+      const [personRes, searchRes, keptRes] = await Promise.all([
+        supabase.from("people").select("*").eq("id", id).single(),
+        supabase.from("gift_searches").select("*").eq("person_id", id).order("created_at", { ascending: false }),
+        supabase.from("kept_gifts").select("*").eq("person_id", id).order("created_at", { ascending: false }),
+      ]);
+
+      if (personRes.error || !personRes.data) {
+        setNotFound(true);
+        return;
+      }
+      setPerson(personRes.data);
+      setOccasion(occasionsFor(personRes.data.relationship)[0]);
+      setSearches(searchRes.data ?? []);
+      setKept(keptRes.data ?? []);
+    });
+  }, [id, router]);
+
+  const occasionSearches = searches.filter((s) => s.occasion === occasion);
+  const active = occasionSearches.find((s) => s.id === activeSearchId) ?? occasionSearches[0] ?? null;
+  const occasionKept = kept.filter((k) => k.occasion === occasion);
+  const keptUrls = new Set(occasionKept.map((k) => k.url));
+
+  function switchOccasion(o: string) {
+    setOccasion(o);
+    setActiveSearchId(null);
+    setRequest("");
+    setError("");
+  }
+
+  async function saveProfile(values: PersonValues) {
+    if (!person) return;
+    setSavingProfile(true);
+    setProfileError("");
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update(toPersonRow(values))
+      .eq("id", person.id)
+      .select()
+      .single();
+    setSavingProfile(false);
+    if (updateError) {
+      setProfileError(updateError.message);
+      return;
+    }
+    setPerson(data);
+    setEditing(false);
+    // If the relationship changed, the occasion list may have changed too
+    const list = occasionsFor(data.relationship);
+    if (occasion !== ALL_SAVED && !list.includes(occasion)) switchOccasion(list[0]);
+  }
+
+  // Runs all 4 agents, then saves the results
+  async function runSearch() {
+    if (!person) return;
+    setError("");
+
+    // Don't repeat gifts already shown for this occasion
+    const seenProducts: Product[] = occasionSearches.flatMap((s) => [
+      ...(s.picks ?? []).map((p) => p.product),
+      ...(s.products ?? []),
+      ...(s.bundles ?? []).flatMap((b) => b.items),
+      ...(s.sets ?? []).flatMap((set) => set.items),
+    ]);
+    const excludeUrls = [...new Set(seenProducts.map((p) => p.url))];
+    const avoid = [...new Set(seenProducts.map((p) => p.title))].slice(0, 15);
+    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request };
+
+    try {
+      // Agent 1: Profiler
+      setStep("plan");
+      const plan: Plan = await postJSON("/api/profiler", { ...searchPerson, avoid });
+
+      // Agent 2: Product Scout
+      setStep("scout");
+      const scout = await postJSON("/api/scout", { plan, excludeUrls });
+      let products: Product[] = scout.products ?? [];
+      const extras: Product[] = scout.extras ?? [];
+
+      // Agents 3 and 4: Review Analyst and Gift Curator
+      let intro = "";
+      let picks: Pick[] = [];
+      let sets: GiftSet[] = [];
+      if (products.length + extras.length > 0) {
+        setStep("curate");
+        try {
+          const curated = await postJSON("/api/curate", { person: searchPerson, plan, products, extras, bundles: [] });
+          intro = curated.intro ?? "";
+          picks = curated.picks ?? [];
+          sets = curated.sets ?? [];
+          if (!curated.fallback && Array.isArray(curated.approved)) products = curated.approved;
+        } catch {
+          // If the review step fails, still save the store results
+        }
+      }
+
+      // Save so it loads instantly next time (no Gemini calls)
+      setStep("save");
+      const { data, error: saveError } = await supabase
+        .from("gift_searches")
+        .insert({
+          person_id: person.id,
+          occasion,
+          request: request.trim() || null,
+          plan,
+          intro,
+          picks,
+          pair: null,
+          sets,
+          products,
+          bundles: [],
+        })
+        .select()
+        .single();
+      if (saveError) throw new Error(saveError.message);
+
+      setSearches([data, ...searches]);
+      setActiveSearchId(data.id);
+      setRequest("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setStep(null);
+    }
+  }
+
+  async function removeKept(keptId: string) {
+    const { error: delError } = await supabase.from("kept_gifts").delete().eq("id", keptId);
+    if (delError) setError(delError.message);
+    else setKept((prev) => prev.filter((k) => k.id !== keptId));
+  }
+
+  async function toggleKeep(product: Product) {
+    if (!person) return;
+    const existing = occasionKept.find((k) => k.url === product.url);
+    if (existing) {
+      await removeKept(existing.id);
+      return;
+    }
+    const saved: Product = {
+      title: product.title,
+      store: product.store,
+      price: product.price,
+      url: product.url,
+      image: product.image,
+    };
+    const { data, error: keepError } = await supabase
+      .from("kept_gifts")
+      .insert({ person_id: person.id, occasion, url: product.url, product: saved })
+      .select()
+      .single();
+    if (keepError) setError(keepError.message);
+    else setKept((prev) => [data, ...prev]);
+  }
+
+  // Ask Gemini for related interests the person may also like
+  async function getSuggestions() {
+    if (!person) return;
+    setSuggesting(true);
+    setProfileError("");
+    try {
+      const data = await postJSON("/api/suggest-interests", person);
+      setSuggestions(data.suggestions ?? []);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Couldn't get suggestions");
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  // Add a suggested interest to the person's profile
+  async function addInterest(interest: string) {
+    if (!person) return;
+    const list = splitList(person.interests);
+    if (!list.some((i) => i.toLowerCase() === interest.toLowerCase())) list.push(interest);
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ interests: list.join(", ") })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) {
+      setProfileError(updateError.message);
+      return;
+    }
+    setPerson(data);
+    setSuggestions((prev) => prev.filter((s) => s.interest !== interest));
+  }
+
+  async function deletePerson() {
+    if (!person) return;
+    if (!window.confirm(`Delete ${person.name} and all their saved gifts? This can't be undone.`)) return;
+    const { error: delError } = await supabase.from("people").delete().eq("id", person.id);
+    if (delError) setProfileError(delError.message);
+    else router.push("/people");
+  }
+
+  if (notFound) {
+    return (
+      <>
+        <AppHeader email={email} />
+        <main className="mx-auto w-full max-w-6xl px-6 py-10">
+          <p className="text-lg font-semibold">We couldn&apos;t find that person.</p>
+          <Link href="/people" className="mt-2 inline-block text-brand">
+            ← Back to My People
+          </Link>
+        </main>
+      </>
+    );
+  }
+
+  if (!person) {
+    return (
+      <>
+        <AppHeader email={email} />
+        <main className="mx-auto w-full max-w-6xl px-6 py-10 text-muted">Loading...</main>
+      </>
+    );
+  }
+
+  const firstName = person.name.split(" ")[0];
+  const occasions = occasionsFor(person.relationship);
+  const interestList = splitList(person.interests);
+  const dislikeList = splitList(person.dislikes);
+  const isAllSaved = occasion === ALL_SAVED;
+  const currentBudget = isAllSaved ? null : budgetFor(person, occasion);
+  // "More ideas" leaves out anything already shown in top picks or gift sets
+  const shownUrls = new Set([
+    ...(active?.picks ?? []).map((p) => p.product.url),
+    ...(active?.sets ?? []).flatMap((set) => set.items.map((p) => p.url)),
+  ]);
+  const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url));
+  const stepIndex = step ? STEPS.findIndex((s) => s.key === step) : -1;
+
+  // Kept gifts grouped by occasion, for the All saved tab
+  const keptOccasions = [...occasions, ...new Set(kept.map((k) => k.occasion))].filter(
+    (o, i, list) => list.indexOf(o) === i && kept.some((k) => k.occasion === o)
+  );
+
+  return (
+    <>
+      <AppHeader email={email} />
+      <main className="mx-auto w-full max-w-6xl px-6 py-8">
+        <Link href="/people" className="text-sm text-muted hover:text-brand">
+          ← My People
+        </Link>
+
+        {/* Profile header, or the edit form */}
+        {editing ? (
+          <div className="mt-4">
+            <PersonForm
+              title={`Edit ${firstName}'s profile`}
+              initial={valuesFromPerson(person)}
+              submitLabel="Save changes"
+              saving={savingProfile}
+              error={profileError}
+              showOccasionBudgets
+              onSubmit={saveProfile}
+              onCancel={() => {
+                setEditing(false);
+                setProfileError("");
+              }}
+            />
+            <button onClick={deletePerson} className="mt-3 text-sm text-muted hover:text-red-600">
+              Delete {person.name}
+            </button>
+          </div>
+        ) : (
+          <section className="mt-4 rounded-2xl border border-line bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="font-serif text-4xl font-bold">{person.name}</h1>
+                <span className="rounded-full bg-brand/10 px-3 py-1 text-sm font-medium text-brand">
+                  {person.relationship}
+                </span>
+                {person.age_range && (
+                  <span className="rounded-full border border-line px-3 py-1 text-sm text-muted">{person.age_range}</span>
+                )}
+              </div>
+              <button
+                onClick={() => setEditing(true)}
+                className="rounded-full border border-line px-4 py-2 text-sm font-medium hover:border-brand hover:text-brand"
+              >
+                Edit profile
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4 text-sm sm:grid-cols-3">
+              <div>
+                <p className="font-medium text-muted">Usual budget</p>
+                <p className="mt-1 text-lg font-semibold">{person.budget !== null ? `$${person.budget}` : "Not set"}</p>
+                {Object.keys(person.occasion_budgets ?? {}).length > 0 && (
+                  <p className="mt-1 text-muted">
+                    {Object.entries(person.occasion_budgets ?? {})
+                      .map(([o, amount]) => `${o} $${amount}`)
+                      .join(" · ")}
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="font-medium text-muted">Interests</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {interestList.length === 0 && <span className="text-muted">None yet</span>}
+                  {interestList.map((i) => (
+                    <span key={i} className="rounded-full bg-cream px-3 py-1 text-ink">
+                      {i}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="font-medium text-muted">Dislikes</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {dislikeList.length === 0 && <span className="text-muted">None</span>}
+                  {dislikeList.map((d) => (
+                    <span key={d} className="rounded-full border border-line px-3 py-1 text-muted">
+                      {d}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Suggested interests */}
+            <div className="mt-6 border-t border-line pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">Suggested interests</p>
+                  <p className="text-sm text-muted">
+                    Related interests {firstName} may also like. Adding them gives the search more to work with.
+                  </p>
+                </div>
+                <button
+                  onClick={getSuggestions}
+                  disabled={suggesting}
+                  className="rounded-full border border-brand px-4 py-2 text-sm font-medium text-brand hover:bg-brand/5 disabled:opacity-50"
+                >
+                  {suggesting ? "Thinking..." : suggestions.length > 0 ? "Suggest different ones" : "Suggest interests"}
+                </button>
+              </div>
+              {suggestions.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s.interest}
+                      onClick={() => addInterest(s.interest)}
+                      title={`Add ${s.interest}`}
+                      className="group rounded-xl border border-dashed border-brand/40 bg-white px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand/5"
+                    >
+                      <span className="font-medium text-brand">+ {s.interest}</span>
+                      {s.because && <span className="block text-xs text-muted">{s.because}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {profileError && <p className="mt-3 text-sm text-red-600">{profileError}</p>}
+            </div>
+          </section>
+        )}
+
+        {/* Occasion tabs + All saved */}
+        <nav className="mt-8 flex flex-wrap gap-2 border-b border-line">
+          {occasions.map((o) => {
+            const count = kept.filter((k) => k.occasion === o).length;
+            const isActive = o === occasion;
+            return (
+              <button
+                key={o}
+                onClick={() => switchOccasion(o)}
+                disabled={step !== null}
+                className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition ${
+                  isActive ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink"
+                }`}
+              >
+                {o}
+                {count > 0 && (
+                  <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">♥ {count}</span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            onClick={() => switchOccasion(ALL_SAVED)}
+            disabled={step !== null}
+            className={`-mb-px ml-auto border-b-2 px-4 py-3 text-sm font-medium transition ${
+              isAllSaved ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            ♥ All saved ({kept.length})
+          </button>
+        </nav>
+
+        {isAllSaved ? (
+          /* All saved gifts, grouped by occasion */
+          <div className="mt-8 space-y-10">
+            {kept.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
+                <p className="text-lg font-semibold">No saved gifts yet</p>
+                <p className="mt-1 text-muted">Tap ♡ on any gift in an occasion tab to save it here.</p>
+              </div>
+            )}
+            {keptOccasions.map((o) => {
+              const items = kept.filter((k) => k.occasion === o);
+              const total = items.reduce((sum, k) => sum + (k.product.price ?? 0), 0);
+              return (
+                <section key={o}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="font-serif text-2xl font-bold">{o}</h2>
+                    <p className="text-sm text-muted">
+                      {items.length} saved{total > 0 && ` · about $${total.toFixed(2)} total`}
+                    </p>
+                  </div>
+                  <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                    {items.map((k) => (
+                      <GiftCard key={k.id} product={k.product} kept onToggleKeep={() => removeKept(k.id)} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_300px]">
+            {/* Main column: search + results */}
+            <div className="space-y-8">
+              <section className="rounded-2xl border border-line bg-white p-6 shadow-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-xl font-semibold">
+                    {occasion} gifts for {firstName}
+                  </h2>
+                  <p className="text-sm text-muted">
+                    Budget: {currentBudget !== null ? `up to $${currentBudget}` : "not set"}
+                    <button onClick={() => setEditing(true)} className="ml-2 text-brand hover:underline">
+                      Change
+                    </button>
+                  </p>
+                </div>
+                <p className="mt-1 text-sm text-muted">
+                  {active
+                    ? `Showing results from ${formatDate(active.created_at)}. Search again for new ideas.`
+                    : "WrapWise plans gift ideas from their interests, then searches Canadian stores."}
+                </p>
+
+                <label className="mt-5 block text-sm font-medium">
+                  Anything specific this time? (optional)
+                  <input
+                    className="mt-1 w-full rounded-lg border border-line px-3 py-2 outline-none focus:border-brand"
+                    placeholder='e.g. "something handmade", "more practical", "no makeup"'
+                    value={request}
+                    onChange={(e) => setRequest(e.target.value)}
+                    disabled={step !== null}
+                  />
+                </label>
+
+                <button
+                  onClick={runSearch}
+                  disabled={step !== null}
+                  className="mt-4 rounded-full bg-brand px-6 py-2.5 font-medium text-white hover:bg-brand-dark disabled:opacity-50"
+                >
+                  {step ? "Working on it..." : active ? "Find new ideas" : "Find gifts"}
+                </button>
+
+                {step && (
+                  <ol className="mt-5 space-y-2 text-sm">
+                    {STEPS.map((s, i) => (
+                      <li key={s.key} className={i <= stepIndex ? "text-ink" : "text-muted/60"}>
+                        <span className="mr-2 inline-block w-4">{i < stepIndex ? "✓" : i === stepIndex ? "•" : ""}</span>
+                        {s.label}
+                        {i === stepIndex && "..."}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+
+                {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+              </section>
+
+              {!active && !step && (
+                <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
+                  <p className="text-lg font-semibold">No {occasion} ideas yet</p>
+                  <p className="mt-1 text-muted">Click Find gifts to get personalized picks for {firstName}.</p>
+                </div>
+              )}
+
+              {active && (
+                <>
+                  {active.plan?.summary && <p className="rounded-2xl bg-brand/5 p-5 text-ink">{active.plan.summary}</p>}
+
+                  {active.picks.length > 0 && (
+                    <section>
+                      <h3 className="font-serif text-2xl font-bold">Top picks</h3>
+                      {active.intro && <p className="mt-1 text-muted">{active.intro}</p>}
+                      <div className="mt-4 grid gap-5 sm:grid-cols-3">
+                        {active.picks.map((pk, i) => (
+                          <GiftCard
+                            key={`${pk.product.url}-${i}`}
+                            product={pk.product}
+                            reason={pk.reason}
+                            kept={keptUrls.has(pk.product.url)}
+                            onToggleKeep={toggleKeep}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {(active.sets ?? []).length > 0 && (
+                    <section>
+                      <h3 className="font-serif text-2xl font-bold">Gift sets</h3>
+                      <p className="mt-1 text-muted">Gifts that go together, each under ${currentBudget ?? active.plan?.budgetMax} total.</p>
+                      <div className="mt-4 space-y-6">
+                        {(active.sets ?? []).map((set, i) => (
+                          <div key={`${set.theme}-${i}`} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <h4 className="text-lg font-semibold text-brand">{set.theme}</h4>
+                              <p className="font-semibold">Together ${set.total.toFixed(2)}</p>
+                            </div>
+                            {set.reason && <p className="mt-1 text-sm text-muted">{set.reason}</p>}
+                            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                              {set.items.map((p, j) => (
+                                <GiftCard
+                                  key={`${p.url}-${j}`}
+                                  product={p}
+                                  kept={keptUrls.has(p.url)}
+                                  onToggleKeep={toggleKeep}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {(active.sets ?? []).length === 0 && active.pair && (
+                    <section>
+                      <h3 className="font-serif text-2xl font-bold">Gift pair</h3>
+                      <p className="mt-1 text-muted">{active.pair.reason}</p>
+                      <div className="mt-4 grid gap-5 sm:grid-cols-3">
+                        {active.pair.bundle.items.map((p, i) => (
+                          <GiftCard key={`${p.url}-${i}`} product={p} kept={keptUrls.has(p.url)} onToggleKeep={toggleKeep} />
+                        ))}
+                        <div className="flex flex-col justify-center rounded-2xl border border-line bg-white p-5">
+                          <p className="text-sm text-muted">Together</p>
+                          <p className="text-2xl font-bold">${active.pair.bundle.total.toFixed(2)}</p>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+
+                  {moreIdeas.length > 0 && (
+                    <section>
+                      <h3 className="text-lg font-semibold">More ideas</h3>
+                      <div className="mt-4 grid gap-5 sm:grid-cols-3">
+                        {moreIdeas.map((p, i) => (
+                          <GiftCard key={`${p.url}-${i}`} product={p} kept={keptUrls.has(p.url)} onToggleKeep={toggleKeep} />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {active.picks.length === 0 && moreIdeas.length === 0 && (
+                    <p className="text-muted">No strong matches this time. Try adding more interests or a different request.</p>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Sidebar: kept gifts + history */}
+            <aside className="space-y-6">
+              <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+                <h3 className="font-semibold">Saved for {occasion}</h3>
+                {occasionKept.length === 0 ? (
+                  <p className="mt-2 text-sm text-muted">Tap ♡ on any gift to save it here.</p>
+                ) : (
+                  <ul className="mt-3 space-y-3">
+                    {occasionKept.map((k) => (
+                      <li key={k.id} className="flex items-center gap-3">
+                        {k.product.image ? (
+                          <img src={k.product.image} alt="" className="h-12 w-12 rounded-lg bg-white object-contain" />
+                        ) : (
+                          <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-cream text-brand">
+                            <GiftIcon className="h-6 w-6" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 text-sm">
+                          <a
+                            href={k.product.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block truncate font-medium hover:text-brand"
+                          >
+                            {k.product.title}
+                          </a>
+                          <p className="text-muted">
+                            {k.product.store}
+                            {k.product.price !== null && ` · $${k.product.price.toFixed(2)}`}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => removeKept(k.id)}
+                          aria-label="Remove from saved gifts"
+                          className="text-muted hover:text-red-600"
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+                <h3 className="font-semibold">Search history</h3>
+                {occasionSearches.length === 0 ? (
+                  <p className="mt-2 text-sm text-muted">No searches for {occasion} yet.</p>
+                ) : (
+                  <ul className="mt-3 space-y-2">
+                    {occasionSearches.map((s) => {
+                      const isActive = active?.id === s.id;
+                      return (
+                        <li key={s.id}>
+                          <button
+                            onClick={() => setActiveSearchId(s.id)}
+                            className={`w-full rounded-lg px-3 py-2 text-left text-sm transition ${
+                              isActive ? "bg-brand/10 text-brand" : "hover:bg-paper"
+                            }`}
+                          >
+                            <span className="font-medium">{formatDate(s.created_at)}</span>
+                            <span className="block truncate text-muted">{s.request ?? "Original search"}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </aside>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+
+// Suspense lets the page load safely while it reads the person's id from the URL
+export default function PersonPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-6xl px-6 py-10 text-muted">Loading...</main>}>
+      <PersonProfile />
+    </Suspense>
+  );
+}

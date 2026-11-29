@@ -2,10 +2,21 @@ import { NextResponse } from "next/server";
 import { askGemini } from "@/lib/gemini";
 import { CATEGORY_KEYS } from "@/lib/stores";
 
+type Idea = {
+  interest: string;
+  idea: string;
+  searchTerms: string[];
+  storeCategories: string[];
+  isElectronics: boolean;
+  mustInclude: string[];
+};
+
 export async function POST(req: Request) {
   try {
     const person = await req.json();
     const budgetMax = person.budget ?? 50;
+    const request: string = (person.request ?? "").trim();
+    const avoid: string[] = Array.isArray(person.avoid) ? person.avoid.slice(0, 15) : [];
 
     // Conditional: the relationship sets the gift direction
     let rules = "";
@@ -20,40 +31,68 @@ export async function POST(req: Request) {
     }
 
     const prompt = `You are the Profiler agent for WrapWise, a Canadian gift-finding app.
-Make a gift search plan for this person.
+Plan specific gift ideas for this person.
 
 Name: ${person.name}
 Relationship: ${person.relationship}
+Age range: ${person.age_range ?? "not given"}
 Occasion: ${person.occasion}
 Budget: up to $${budgetMax} CAD
 Interests: ${person.interests ?? "not given"}
 Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
+${request ? `What the user wants this time: ${request}` : ""}
+${avoid.length ? `Already suggested before (suggest different things): ${avoid.join("; ")}` : ""}
+
+Gift idea rules:
+- Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
+- Each idea is a specific, giftable product someone would be excited to unwrap, clearly tied to the interest. Good: "NHL team toque", "running belt for phone and keys", "lip gloss trio". Bad: "headband", "water bottle", "hockey puck", "socks"
+- Make every idea suit their age range
+- Skip any interest that doesn't fit the direction (for a coworker, skip beauty and clothing)
+- searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "lip gloss"). No brand names, no adjectives like "luxury"
+- storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
+- isElectronics: true only if the idea is a tech gadget or tech accessory
+- mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (lip gloss for makeup, running belt for jogging)
 
 Writing rules for the summary:
-- One or two friendly, natural sentences, written to the user (say "your coworker", "your partner")
-- Explain the idea based on who they are and the occasion, for example: "Since John is your coworker, a polished coffee or desk gift is a great fit for Christmas."
+- One or two friendly, natural sentences, written to the user (say "your coworker", "your friend")
+- Explain the direction based on who they are and the occasion, for example: "Since John is your coworker, a polished coffee or desk gift is a great fit for Christmas."
 - Never mention what was left out, excluded or avoided
-
-Search term rules:
-- Use simple, everyday product words that stores put in product names (for example "mug", "candle", "notebook", "lip gloss", "puzzle", "toque")
-- 1 to 3 words each, no brand names, no adjectives like "luxury" or "premium"
-- Fit the occasion and stay within the budget
-
-Store category rules:
-- Pick 1 to 3 categories ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 
 Reply with JSON only, in this exact shape:
 {
   "summary": "the summary",
-  "categories": ["2 to 4 gift categories in plain words"],
-  "searchTerms": ["5 to 8 short product search words"],
-  "storeCategories": ["1 to 3 from the list"],
-  "isElectronics": true or false (true only if the best gifts are tech or gadgets)
+  "ideas": [
+    { "interest": "hockey", "idea": "NHL team toque", "searchTerms": ["toque", "beanie"], "storeCategories": ["sports", "fashion"], "isElectronics": false, "mustInclude": ["hockey", "nhl"] }
+  ]
 }`;
 
-    const plan = await askGemini(prompt);
-    return NextResponse.json({ ...plan, budgetMax });
+    const result = await askGemini(prompt);
+    const validCategories = CATEGORY_KEYS as readonly string[];
+
+    const ideas: Idea[] = (Array.isArray(result.ideas) ? result.ideas : [])
+      .map((i: Partial<Idea>) => ({
+        interest: String(i.interest ?? ""),
+        idea: String(i.idea ?? ""),
+        searchTerms: Array.isArray(i.searchTerms) ? i.searchTerms.map(String) : [],
+        storeCategories: (Array.isArray(i.storeCategories) ? i.storeCategories : []).filter((c) =>
+          validCategories.includes(c)
+        ),
+        isElectronics: Boolean(i.isElectronics),
+        mustInclude: Array.isArray(i.mustInclude) ? i.mustInclude.map((w) => String(w).toLowerCase()) : [],
+      }))
+      .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
+      .slice(0, 6);
+
+    return NextResponse.json({
+      summary: result.summary ?? "",
+      ideas,
+      categories: ideas.map((i) => i.idea),
+      searchTerms: [...new Set(ideas.flatMap((i) => i.searchTerms))],
+      storeCategories: [...new Set(ideas.flatMap((i) => i.storeCategories))],
+      isElectronics: ideas.some((i) => i.isElectronics),
+      budgetMax,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Profiler failed";
     return NextResponse.json({ error: message }, { status: 500 });

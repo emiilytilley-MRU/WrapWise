@@ -1,202 +1,131 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import ProfilerButton from "@/components/ProfilerButton";
+import AppHeader from "@/components/AppHeader";
+import PersonForm, { toPersonRow, type PersonValues } from "@/components/PersonForm";
+import type { Person } from "@/lib/types";
 
 const supabase = createClient();
-
-type Person = {
-  id: string;
-  name: string;
-  relationship: string;
-  occasion: string | null;
-  budget: number | null;
-  interests: string | null;
-  dislikes: string | null;
-};
-
-const RELATIONSHIPS = ["Partner", "Family", "Friend", "Coworker", "Other"];
 
 export default function PeoplePage() {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const [name, setName] = useState("");
-  const [relationship, setRelationship] = useState("Friend");
-  const [occasion, setOccasion] = useState("");
-  const [budget, setBudget] = useState("");
-  const [interests, setInterests] = useState("");
-  const [dislikes, setDislikes] = useState("");
-
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
-      if (!data.user) router.push("/login");
-      else {
-        setEmail(data.user.email ?? "");
-        loadPeople();
+      if (!data.user) {
+        router.push("/login");
+        return;
       }
+      setEmail(data.user.email ?? "");
+      supabase
+        .from("people")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .then(({ data: rows, error }) => {
+          if (error) setError(error.message);
+          else setPeople(rows ?? []);
+          setLoaded(true);
+        });
     });
   }, [router]);
 
-  async function loadPeople() {
-    const { data, error } = await supabase
-      .from("people")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (error) setError(error.message);
-    else setPeople(data ?? []);
-  }
-
-  async function handleAdd(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleAdd(values: PersonValues) {
     setError("");
-    if (!name.trim()) {
-      setError("Please enter a name.");
-      return;
-    }
     setSaving(true);
-    const { error } = await supabase.from("people").insert({
-      name: name.trim(),
-      relationship,
-      occasion: occasion.trim() || null,
-      budget: budget ? Number(budget) : null,
-      interests: interests.trim() || null,
-      dislikes: dislikes.trim() || null,
-    });
+    const { data, error } = await supabase.from("people").insert(toPersonRow(values)).select().single();
     setSaving(false);
     if (error) {
       setError(error.message);
       return;
     }
-    setName("");
-    setRelationship("Friend");
-    setOccasion("");
-    setBudget("");
-    setInterests("");
-    setDislikes("");
-    loadPeople();
+    router.push(`/people/${data.id}`);
   }
-
-  async function handleDelete(id: string) {
-    const { error } = await supabase.from("people").delete().eq("id", id);
-    if (error) setError(error.message);
-    else loadPeople();
-  }
-
-  async function handleSignOut() {
-    await supabase.auth.signOut();
-    router.push("/login");
-  }
-
-  if (email === null) return <p className="p-6">Loading...</p>;
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">My People</h1>
-        <button className="rounded border px-4 py-2" onClick={handleSignOut}>
-          Log out
-        </button>
-      </div>
-      <p className="text-sm text-gray-600">Logged in as {email}</p>
-
-      <form onSubmit={handleAdd} className="space-y-3 rounded border p-4">
-        <h2 className="text-lg font-semibold">Add a person</h2>
-
-        <label className="block">
-          Name
-          <input
-            className="mt-1 w-full rounded border p-2"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-
-        <label className="block">
-          Relationship
-          <select
-            className="mt-1 w-full rounded border p-2"
-            value={relationship}
-            onChange={(e) => setRelationship(e.target.value)}
-          >
-            {RELATIONSHIPS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block">
-          Budget ($)
-          <input
-            type="number"
-            min="0"
-            className="mt-1 w-full rounded border p-2"
-            value={budget}
-            onChange={(e) => setBudget(e.target.value)}
-          />
-        </label>
-
-        <label className="block">
-          Interests (separate with commas)
-          <input
-            className="mt-1 w-full rounded border p-2"
-            value={interests}
-            onChange={(e) => setInterests(e.target.value)}
-          />
-        </label>
-
-        <label className="block">
-          Dislikes (optional)
-          <input
-            className="mt-1 w-full rounded border p-2"
-            value={dislikes}
-            onChange={(e) => setDislikes(e.target.value)}
-          />
-        </label>
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
-
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded bg-black px-4 py-2 text-white disabled:opacity-50"
-        >
-          {saving ? "Saving..." : "Save person"}
-        </button>
-      </form>
-
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Saved people</h2>
-        {people.length === 0 && (
-          <p className="text-sm text-gray-600">No one saved yet.</p>
-        )}
-        {people.map((p) => (
-          <div key={p.id} className="rounded border p-4">
-            <div className="flex items-center justify-between">
-              <p className="font-semibold">
-                {p.name} <span className="font-normal text-gray-600">· {p.relationship}</span>
-              </p>
-              <button
-                className="text-sm text-red-600"
-                onClick={() => handleDelete(p.id)}
-              >
-                Delete
-              </button>
-            </div>
-            {p.budget !== null && <p className="text-sm">Budget: ${p.budget}</p>}
-            {p.interests && <p className="text-sm">Interests: {p.interests}</p>}
-            {p.dislikes && <p className="text-sm">Dislikes: {p.dislikes}</p>} 
-            <ProfilerButton person={p} />
+    <>
+      <AppHeader email={email} />
+      <main className="mx-auto w-full max-w-6xl px-6 py-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-serif text-4xl font-bold text-ink">My People</h1>
+            <p className="mt-2 text-muted">Save the people you shop for, then find gifts for every occasion.</p>
           </div>
-        ))}
-      </section>
-    </main>
+          {!showForm && (
+            <button
+              onClick={() => setShowForm(true)}
+              className="rounded-full bg-brand px-5 py-2.5 font-medium text-white hover:bg-brand-dark"
+            >
+              + Add person
+            </button>
+          )}
+        </div>
+
+        {showForm && (
+          <div className="mt-8">
+            <PersonForm
+              title="Add a person"
+              submitLabel="Save and find gifts"
+              saving={saving}
+              error={error}
+              onSubmit={handleAdd}
+              onCancel={() => setShowForm(false)}
+            />
+          </div>
+        )}
+
+        {!showForm && error && <p className="mt-6 text-sm text-red-600">{error}</p>}
+
+        {loaded && people.length === 0 && !showForm && (
+          <div className="mt-10 rounded-2xl border border-dashed border-line bg-white p-10 text-center">
+            <p className="text-lg font-semibold">No one saved yet</p>
+            <p className="mt-1 text-muted">Add someone you shop for to start finding gifts.</p>
+          </div>
+        )}
+
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {people.map((p) => (
+            <Link
+              key={p.id}
+              href={`/people/${p.id}`}
+              className="group rounded-2xl border border-line bg-white p-6 shadow-sm transition hover:border-brand hover:shadow-md"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-xl font-semibold group-hover:text-brand">{p.name}</h2>
+                <span className="rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand">
+                  {p.relationship}
+                </span>
+              </div>
+              <p className="mt-3 text-sm text-muted">
+                {[p.age_range, p.budget !== null ? `Budget up to $${p.budget}` : null].filter(Boolean).join(" · ")}
+              </p>
+              {p.interests && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {p.interests
+                    .split(",")
+                    .map((i) => i.trim())
+                    .filter(Boolean)
+                    .slice(0, 4)
+                    .map((i) => (
+                      <span key={i} className="rounded-full bg-cream px-3 py-1 text-xs text-ink">
+                        {i}
+                      </span>
+                    ))}
+                </div>
+              )}
+              <p className="mt-5 text-sm font-medium text-brand">View gifts →</p>
+            </Link>
+          ))}
+        </div>
+      </main>
+    </>
   );
 }

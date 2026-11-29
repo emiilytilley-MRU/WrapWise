@@ -8,9 +8,10 @@ export type Product = {
   image: string | null;
   source: "shopify" | "tavily";
   score: number;
+  idea?: string;
 };
 
-type ShopifyProduct = {
+export type ShopifyProduct = {
   title: string;
   handle: string;
   product_type?: string;
@@ -49,57 +50,66 @@ function matchScore(keywords: string[], title: string, extra: string): number {
   return score;
 }
 
-async function searchStore(store: Store, keywords: string[], budgetMax: number): Promise<Product[]> {
-  try {
-    const res = await fetch(`https://${store.domain}/products.json?limit=250`, {
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    const items: ShopifyProduct[] = data.products ?? [];
-    const results: Product[] = [];
-
-    for (const p of items) {
-      if (!p.title || isSkippable(p.title)) continue;
-      if (!p.images?.length) continue;
-
-      const inStock = (p.variants ?? []).filter((v) => v.available !== false);
-      if (inStock.length === 0) continue;
-
-      const price = Math.min(...inStock.map((v) => parseFloat(v.price)));
-      if (!(price >= MIN_PRICE) || price > budgetMax) continue; // skips $0, under $5 and over budget
-
-      const tags = Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? "";
-      const score = matchScore(keywords, p.title.toLowerCase(), `${tags} ${p.product_type ?? ""}`.toLowerCase());
-      if (score === 0) continue;
-
-      results.push({
-        title: p.title,
-        store: store.name,
-        price,
-        url: `https://${store.domain}/products/${p.handle}`,
-        image: p.images[0].src,
-        source: "shopify",
-        score,
-      });
-    }
-    return results;
-  } catch {
-    return []; // a slow or broken store never breaks the whole search
-  }
+// Download each store's product list once per search
+export async function loadStores(stores: Store[]): Promise<Map<string, ShopifyProduct[]>> {
+  const results = await Promise.all(
+    stores.map(async (store) => {
+      try {
+        const res = await fetch(`https://${store.domain}/products.json?limit=250`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) return [store.domain, []] as const;
+        const data = await res.json();
+        return [store.domain, (data.products ?? []) as ShopifyProduct[]] as const;
+      } catch {
+        return [store.domain, []] as const; // a slow or broken store never breaks the search
+      }
+    })
+  );
+  return new Map(results.map(([domain, items]) => [domain, [...items]]));
 }
 
-export async function searchShopify(stores: Store[], keywords: string[], budgetMax: number, max = 20) {
-  const lists = await Promise.all(stores.map((s) => searchStore(s, keywords, budgetMax)));
-  const all = lists.flat().sort((a, b) => b.score - a.score);
+// Find products in one store that match one gift idea
+export function matchStore(
+  store: Store,
+  items: ShopifyProduct[],
+  keywords: string[],
+  budgetMax: number,
+  idea: string,
+  mustInclude: string[] = []
+): Product[] {
+  const results: Product[] = [];
+  for (const p of items) {
+    if (!p.title || isSkippable(p.title)) continue;
+    if (!p.images?.length) continue;
 
-  const perStore: Record<string, number> = {};
-  const picked: Product[] = [];
-  for (const p of all) {
-    if ((perStore[p.store] ?? 0) >= 3) continue; // max 3 per store for variety
-    perStore[p.store] = (perStore[p.store] ?? 0) + 1;
-    picked.push(p);
-    if (picked.length >= max) break;
+    const inStock = (p.variants ?? []).filter((v) => v.available !== false);
+    if (inStock.length === 0) continue;
+
+    const price = Math.min(...inStock.map((v) => parseFloat(v.price)));
+    if (!(price >= MIN_PRICE) || price > budgetMax) continue; // skips $0, under $5 and over budget
+
+    const tags = Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? "";
+
+    // If the idea is themed (like hockey), the product must actually mention the theme
+    if (mustInclude.length > 0) {
+      const text = `${p.title} ${tags}`.toLowerCase();
+      if (!mustInclude.some((w) => text.includes(w))) continue;
+    }
+
+    const score = matchScore(keywords, p.title.toLowerCase(), `${tags} ${p.product_type ?? ""}`.toLowerCase());
+    if (score === 0) continue;
+
+    results.push({
+      title: p.title,
+      store: store.name,
+      price,
+      url: `https://${store.domain}/products/${p.handle}`,
+      image: p.images[0].src,
+      source: "shopify",
+      score,
+      idea,
+    });
   }
-  return picked;
+  return results;
 }

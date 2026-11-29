@@ -1,0 +1,173 @@
+import { NextResponse } from "next/server";
+import { askGemini } from "@/lib/gemini";
+import type { Product } from "@/lib/shopify";
+
+export const maxDuration = 60;
+
+type Bundle = { items: Product[]; total: number };
+type Review = { id: number; score: number; keep: boolean; note?: string };
+
+export async function POST(req: Request) {
+  try {
+    const { person, plan, products, bundles, extras } = (await req.json()) as {
+      person: Record<string, unknown>;
+      plan: { summary: string; budgetMax: number };
+      products: Product[];
+      bundles: Bundle[];
+      extras?: Product[];
+    };
+
+    // Put every product (single ideas, cheaper extras, pair items) in one list, no duplicates
+    const items: Product[] = [];
+    const seen = new Set<string>();
+    for (const p of [...(products ?? []), ...(extras ?? []), ...(bundles ?? []).flatMap((b) => b.items)]) {
+      if (!seen.has(p.url)) {
+        seen.add(p.url);
+        items.push(p);
+      }
+    }
+    if (items.length === 0) {
+      return NextResponse.json({ intro: "", picks: [], pair: null, sets: [], fallback: true });
+    }
+
+    const list = items
+      .map(
+        (p, i) =>
+          `${i}. ${p.title} | ${p.store} | ${p.price !== null ? `$${p.price.toFixed(2)}` : "price unknown"} | idea: ${p.idea ?? "general"}`
+      )
+      .join("\n");
+
+    const request = String(person.request ?? "").trim();
+    const about = `Name: ${person.name}
+Relationship: ${person.relationship}
+Age range: ${person.age_range ?? "not given"}
+Occasion: ${person.occasion}
+Interests: ${person.interests ?? "not given"}
+Dislikes: ${person.dislikes ?? "none"}
+Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}` : ""}`;
+
+    // Agent 3: Review Analyst — checks every product for fit
+    const reviewPrompt = `You are the Review Analyst agent for WrapWise, a Canadian gift-finding app.
+Review each product as a gift for this person. Be strict: only great, personal gifts should pass.
+
+${about}
+
+Products:
+${list}
+
+Score each product from 1 to 10. A high score means it is clearly connected to one of their interests and they would be excited to unwrap it.
+Judge only what the product name actually says. Don't imagine features that aren't in the name (a plain sweater is not hockey gear, even if a hockey fan could wear it).
+Clothing and shoes need the right size, so score them lower unless the person's interests are about fashion or athletic wear.
+Set "keep" to false if the product:
+- isn't clearly connected to one of their interests based on its name (generic basics like a plain headband, plain sweater or plain socks don't count)
+- matches one of their dislikes
+- doesn't suit the relationship (for a coworker, keep it professional)
+- isn't one specific product (for example a category page, a list of products, or a store page)
+- isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)
+- has a title that isn't in English
+- is basically a duplicate of a better item in the list
+
+Reply with JSON only, in this exact shape:
+{ "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words" } ] }`;
+
+    const reviewed = await askGemini(reviewPrompt);
+    const reviews: Review[] = Array.isArray(reviewed.reviews) ? reviewed.reviews : [];
+
+    const scores = new Map<number, number>();
+    for (const r of reviews) {
+      if (r.keep && r.score >= 6 && items[r.id]) scores.set(r.id, r.score);
+    }
+
+    // Conditional: if fewer than 3 products pass the review, skip the Curator
+    if (scores.size < 3) {
+      return NextResponse.json({ intro: "", picks: [], pair: null, sets: [], fallback: true });
+    }
+
+    const indexOf = (p: Product) => items.findIndex((q) => q.url === p.url);
+
+    const keptIds = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)).slice(0, 16);
+    const keptList = keptIds
+      .map(
+        (id) =>
+          `${id}. ${items[id].title} | ${items[id].store} | ${
+            items[id].price !== null ? `$${items[id].price!.toFixed(2)}` : "price unknown"
+          } | idea: ${items[id].idea ?? "general"}`
+      )
+      .join("\n");
+
+    // Agent 4: Gift Curator — picks the best, explains why, and builds themed gift sets
+    const curatePrompt = `You are the Gift Curator agent for WrapWise, a Canadian gift-finding app.
+Pick the best gifts for this person, explain why each fits them personally, and build themed gift sets.
+
+${about}
+
+Products that passed review:
+${keptList}
+
+Top picks rules:
+- Pick the 3 best products by id from the list above
+- Cover different interests where you can (don't pick 3 gifts for the same interest)
+- For each, write one short, natural sentence to the user about why it fits, naming the specific interest it connects to (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink.")
+- Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
+
+Gift set rules:
+- Build up to 3 gift sets. Each set is 2 or 3 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
+- Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
+- Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
+- Don't use the same product in more than one set
+- Give each set a short theme name (2 to 4 words) and one sentence about why it suits this person
+
+Writing rules:
+- Plain, friendly language. Don't use words like "perfect", "ultimate" or "must-have"
+- Never mention what was left out or avoided
+- Write a one-sentence intro to the picks
+
+Reply with JSON only, in this exact shape:
+{
+  "intro": "one sentence",
+  "topPicks": [ { "id": 0, "reason": "one sentence" } ],
+  "sets": [ { "theme": "Cozy night in", "ids": [0, 1], "reason": "one sentence" } ]
+}`;
+
+    const curated = await askGemini(curatePrompt);
+
+    const picks = (Array.isArray(curated.topPicks) ? curated.topPicks : [])
+      .filter((t: { id: number }) => scores.has(t.id))
+      .slice(0, 3)
+      .map((t: { id: number; reason: string }) => ({ product: items[t.id], reason: t.reason }));
+
+    // Double-check every gift set: real products, known prices, within budget, no repeats
+    const usedInSets = new Set<number>();
+    const sets: { theme: string; reason: string; items: Product[]; total: number }[] = [];
+    for (const set of Array.isArray(curated.sets) ? curated.sets : []) {
+      const ids: number[] = Array.isArray(set.ids) ? [...new Set<number>(set.ids)] : [];
+      if (ids.length < 2 || ids.length > 3) continue;
+      if (!ids.every((id) => scores.has(id) && items[id].price !== null && !usedInSets.has(id))) continue;
+      const total = ids.reduce((sum, id) => sum + (items[id].price ?? 0), 0);
+      if (total > plan.budgetMax) continue;
+      ids.forEach((id) => usedInSets.add(id));
+      sets.push({
+        theme: String(set.theme ?? "Gift set"),
+        reason: String(set.reason ?? ""),
+        items: ids.map((id) => items[id]),
+        total: Math.round(total * 100) / 100,
+      });
+      if (sets.length >= 3) break;
+    }
+
+    // Only keep the "more ideas" that passed review
+    const approved = (products ?? []).filter((p) => scores.has(indexOf(p)));
+
+    return NextResponse.json({
+      intro: curated.intro ?? "",
+      picks,
+      pair: null,
+      sets,
+      approved,
+      fallback: picks.length === 0,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Curator failed";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

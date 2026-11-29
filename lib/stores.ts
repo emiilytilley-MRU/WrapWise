@@ -26,7 +26,6 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Cheekbone Beauty", domain: "cheekbonebeauty.com", category: "beauty" },
   { name: "Elate Cosmetics", domain: "elatecosmetics.ca", category: "beauty" },
   { name: "Three Ships", domain: "threeshipsbeauty.com", category: "beauty" },
-  { name: "Lise Watier", domain: "www.watier.com", category: "beauty" },
   { name: "Rocky Mountain Soap Co.", domain: "www.rockymountainsoap.com", category: "beauty" },
   { name: "Saje", domain: "www.saje.com", category: "beauty" },
 
@@ -130,7 +129,7 @@ export const TAVILY_RETAILERS: Record<string, string[]> = {
   beauty: ["sephora.com", "shoppersdrugmart.ca", "well.ca"],
   fashion: ["aritzia.com", "simons.ca", "roots.com"],
   books: ["indigo.ca", "staples.ca", "bookoutlet.ca"],
-  sports: ["lululemon.com", "sportchek.ca", "sportinglife.ca", "runningroom.com", "golftown.com", "prohockeylife.com"],
+  sports: ["sportchek.ca", "prohockeylife.com", "sportinglife.ca", "runningroom.com", "lululemon.com", "golftown.com"],
   tech: ["bestbuy.ca", "canadacomputers.com", "memoryexpress.com", "londondrugs.com", "dbrand.com"],
   grooming: ["shoppersdrugmart.ca"],
   home: ["canadiantire.ca", "leevalley.com", "structube.com", "urbanbarn.com", "kitchenstuffplus.com"],
@@ -138,8 +137,8 @@ export const TAVILY_RETAILERS: Record<string, string[]> = {
   jewellery: ["birks.com", "mejuri.com", "peoplesjewellers.com"],
   games: ["401games.ca", "toysrus.ca"],
   plants: ["goldenacre.ca"],
-  art: [],
+  art: ["deserres.ca"],
   outdoor: ["mec.ca", "altitude-sports.com", "campersvillage.com", "atmosphere.ca"],
   baby: ["snugglebugz.ca", "toysrus.ca"],
-  pets: [],
+  pets: ["petvalu.ca"],
 };
