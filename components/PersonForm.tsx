@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import ChipInput from "@/components/ChipInput";
-import { AGE_RANGES, GENDERS, RELATIONSHIPS, occasionsFor } from "@/lib/occasions";
+import { AGE_RANGES, GENDERS, RELATIONSHIPS, allOccasions } from "@/lib/occasions";
 import { formatDay, isHoliday, isYearly, nextOccasionDate } from "@/lib/dates";
 import type { Person } from "@/lib/types";
 
@@ -17,6 +17,8 @@ export type PersonValues = {
   occasion_budgets: Record<string, string>;
   occasion_dates: Record<string, string>;
   occasion_lead: Record<string, string>;
+  occasion_yearly: Record<string, boolean>;
+  custom_occasions: string[];
 };
 
 function splitList(text: string | null): string[] {
@@ -31,9 +33,11 @@ export function valuesFromPerson(p: Person): PersonValues {
   for (const [k, v] of Object.entries(p.occasion_budgets ?? {})) occasionBudgets[k] = String(v);
   const dates: Record<string, string> = {};
   const lead: Record<string, string> = {};
+  const yearly: Record<string, boolean> = {};
   for (const [k, v] of Object.entries(p.occasion_settings ?? {})) {
     if (v.date) dates[k] = v.date;
     if (v.leadDays !== undefined) lead[k] = String(v.leadDays);
+    if (v.yearly) yearly[k] = true;
   }
   return {
     name: p.name,
@@ -46,23 +50,27 @@ export function valuesFromPerson(p: Person): PersonValues {
     occasion_budgets: occasionBudgets,
     occasion_dates: dates,
     occasion_lead: lead,
+    occasion_yearly: yearly,
+    custom_occasions: p.custom_occasions ?? [],
   };
 }
 
 // Turns the form into the shape the database expects
 export function toPersonRow(v: PersonValues) {
+  const all = allOccasions(v.relationship, v.custom_occasions);
   const occasionBudgets: Record<string, number> = {};
-  for (const o of occasionsFor(v.relationship)) {
+  for (const o of all) {
     const amount = v.occasion_budgets[o];
     if (amount && Number(amount) > 0) occasionBudgets[o] = Number(amount);
   }
-  const settings: Record<string, { date?: string; leadDays?: number }> = {};
-  for (const o of occasionsFor(v.relationship)) {
+  const settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean }> = {};
+  for (const o of all) {
     const date = !isHoliday(o) ? v.occasion_dates[o] : undefined;
     const lead = v.occasion_lead[o];
-    const entry: { date?: string; leadDays?: number } = {};
+    const entry: { date?: string; leadDays?: number; yearly?: boolean } = {};
     if (date) entry.date = date;
     if (lead && Number(lead) > 0) entry.leadDays = Math.round(Number(lead));
+    if (v.custom_occasions.includes(o) && v.occasion_yearly[o]) entry.yearly = true;
     if (Object.keys(entry).length > 0) settings[o] = entry;
   }
   return {
@@ -75,6 +83,7 @@ export function toPersonRow(v: PersonValues) {
     dislikes: v.dislikes.join(", ") || null,
     occasion_budgets: occasionBudgets,
     occasion_settings: settings,
+    custom_occasions: v.custom_occasions,
   };
 }
 
@@ -89,6 +98,8 @@ const EMPTY: PersonValues = {
   occasion_budgets: {},
   occasion_dates: {},
   occasion_lead: {},
+  occasion_yearly: {},
+  custom_occasions: [],
 };
 
 type Props = {
@@ -114,6 +125,19 @@ export default function PersonForm({
 }: Props) {
   const [v, setV] = useState<PersonValues>(initial ?? EMPTY);
   const [localError, setLocalError] = useState("");
+  const [newOccasion, setNewOccasion] = useState("");
+
+  function addCustomOccasion() {
+    const name = newOccasion.trim().replace(/\s+/g, " ");
+    if (!name) return;
+    const exists = allOccasions(v.relationship, v.custom_occasions).some((o) => o.toLowerCase() === name.toLowerCase());
+    if (!exists) setV((prev) => ({ ...prev, custom_occasions: [...prev.custom_occasions, name] }));
+    setNewOccasion("");
+  }
+
+  function removeCustomOccasion(name: string) {
+    setV((prev) => ({ ...prev, custom_occasions: prev.custom_occasions.filter((c) => c !== name) }));
+  }
 
   const inputClass =
     "mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-ink outline-none focus:border-brand";
@@ -222,15 +246,28 @@ export default function PersonForm({
               <span>Need it by</span>
               <span>Budget</span>
             </div>
-            {occasionsFor(v.relationship).map((o) => {
+            {allOccasions(v.relationship, v.custom_occasions).map((o) => {
               const holiday = isHoliday(o);
+              const isCustom = v.custom_occasions.includes(o);
               const next = holiday ? nextOccasionDate(o, null) : null;
               return (
                 <div
                   key={o}
                   className="grid gap-3 border-t border-line px-4 py-3 first:border-t-0 sm:grid-cols-[1.2fr_1.4fr_1fr_1fr] sm:items-center sm:first:border-t"
                 >
-                  <span className="font-medium">{o}</span>
+                  <span className="flex items-center gap-2 font-medium">
+                    {o}
+                    {isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => removeCustomOccasion(o)}
+                        aria-label={`Remove ${o}`}
+                        className="text-muted hover:text-red-600"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
                   {holiday ? (
                     <span className="text-meta text-muted">{next ? formatDay(next) : ""} (set automatically)</span>
                   ) : (
@@ -242,7 +279,18 @@ export default function PersonForm({
                         value={v.occasion_dates[o] ?? ""}
                         onChange={(e) => update("occasion_dates", { ...v.occasion_dates, [o]: e.target.value })}
                       />
-                      {isYearly(o) && <span className="mt-1 block text-muted">Repeats every year</span>}
+                      {isCustom ? (
+                        <span className="mt-1 flex items-center gap-2 text-muted">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(v.occasion_yearly[o])}
+                            onChange={(e) => update("occasion_yearly", { ...v.occasion_yearly, [o]: e.target.checked })}
+                          />
+                          Repeats every year
+                        </span>
+                      ) : (
+                        isYearly(o) && <span className="mt-1 block text-muted">Repeats every year</span>
+                      )}
                     </label>
                   )}
                   <label className="flex items-center gap-2 text-meta">
@@ -271,6 +319,27 @@ export default function PersonForm({
                 </div>
               );
             })}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              className="min-w-[220px] flex-1 rounded-lg border border-line bg-white px-3 py-2 text-ink outline-none focus:border-brand"
+              placeholder="Add an occasion (e.g. Retirement, Housewarming)"
+              value={newOccasion}
+              onChange={(e) => setNewOccasion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addCustomOccasion();
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={addCustomOccasion}
+              className="rounded-full border border-accent px-4 py-2 text-meta font-medium text-accent hover:bg-accent/5"
+            >
+              + Add occasion
+            </button>
           </div>
         </div>
       )}

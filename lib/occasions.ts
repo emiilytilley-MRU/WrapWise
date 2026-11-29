@@ -16,3 +16,10 @@ export const OCCASIONS: Record<string, string[]> = {
 export function occasionsFor(relationship: string): string[] {
   return OCCASIONS[relationship] ?? OCCASIONS.Other;
 }
+
+// Built-in occasions for the relationship, plus any custom ones added for this person
+export function allOccasions(relationship: string, custom: string[] | null | undefined): string[] {
+  const list = [...occasionsFor(relationship)];
+  for (const c of custom ?? []) if (c && !list.includes(c)) list.push(c);
+  return list;
+}

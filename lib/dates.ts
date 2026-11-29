@@ -1,6 +1,6 @@
 // Occasion dates, need-by dates and how much time is left
 
-export type OccasionSetting = { date?: string; leadDays?: number };
+export type OccasionSetting = { date?: string; leadDays?: number; yearly?: boolean };
 export type OccasionSettings = Record<string, OccasionSetting>;
 
 // Occasions that come back every year on a date the user enters
@@ -39,8 +39,8 @@ export function isHoliday(occasion: string) {
   return holidayDate(occasion, 2026) !== null;
 }
 
-export function isYearly(occasion: string) {
-  return YEARLY.includes(occasion) || isHoliday(occasion);
+export function isYearly(occasion: string, settings?: OccasionSettings | null) {
+  return YEARLY.includes(occasion) || isHoliday(occasion) || Boolean(settings?.[occasion]?.yearly);
 }
 
 function parseDate(text: string): Date | null {
@@ -60,7 +60,7 @@ export function nextOccasionDate(occasion: string, settings: OccasionSettings | 
   if (!saved) return null;
   const d = parseDate(saved);
   if (!d) return null;
-  if (YEARLY.includes(occasion)) {
+  if (YEARLY.includes(occasion) || settings?.[occasion]?.yearly) {
     let next = new Date(t.getFullYear(), d.getMonth(), d.getDate());
     if (next < t) next = new Date(t.getFullYear() + 1, d.getMonth(), d.getDate());
     return next;

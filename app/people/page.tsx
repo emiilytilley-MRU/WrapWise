@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import PersonForm, { toPersonRow, type PersonValues } from "@/components/PersonForm";
 import type { Person } from "@/lib/types";
-import { occasionsFor } from "@/lib/occasions";
+import { allOccasions } from "@/lib/occasions";
 import { formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
 
@@ -17,7 +17,7 @@ type Upcoming = { person: Person; occasion: string; timing: Timing };
 function upcomingFor(people: Person[]): Upcoming[] {
   const list: Upcoming[] = [];
   for (const person of people) {
-    for (const occasion of occasionsFor(person.relationship)) {
+    for (const occasion of allOccasions(person.relationship, person.custom_occasions)) {
       const timing = timingFor(occasion, person.occasion_settings);
       if (timing) list.push({ person, occasion, timing });
     }

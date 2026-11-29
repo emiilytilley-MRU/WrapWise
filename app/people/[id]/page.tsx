@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import GiftCard, { GiftIcon } from "@/components/GiftCard";
 import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/components/PersonForm";
-import { occasionsFor } from "@/lib/occasions";
+import { allOccasions } from "@/lib/occasions";
 import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
 
@@ -100,7 +100,7 @@ function PersonProfile() {
         return;
       }
       setPerson(personRes.data);
-      const list = occasionsFor(personRes.data.relationship);
+      const list = allOccasions(personRes.data.relationship, personRes.data.custom_occasions);
       const fromLink = searchParams.get("occasion");
       setOccasion(fromLink && list.includes(fromLink) ? fromLink : list[0]);
       setSearches(searchRes.data ?? []);
@@ -138,7 +138,7 @@ function PersonProfile() {
     setPerson(data);
     setEditing(false);
     // If the relationship changed, the occasion list may have changed too
-    const list = occasionsFor(data.relationship);
+    const list = allOccasions(data.relationship, data.custom_occasions);
     if (occasion !== ALL_SAVED && !list.includes(occasion)) switchOccasion(list[0]);
   }
 
@@ -316,7 +316,7 @@ function PersonProfile() {
   }
 
   const firstName = person.name.split(" ")[0];
-  const occasions = occasionsFor(person.relationship);
+  const occasions = allOccasions(person.relationship, person.custom_occasions);
   const interestList = splitList(person.interests);
   const dislikeList = splitList(person.dislikes);
   const isAllSaved = occasion === ALL_SAVED;
@@ -492,6 +492,16 @@ function PersonProfile() {
               </button>
             );
           })}
+          <button
+            onClick={() => {
+              setEditing(true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            disabled={step !== null}
+            className="-mb-px border-b-2 border-transparent px-4 py-3 text-meta font-medium text-accent hover:text-ink"
+          >
+            + Add occasion
+          </button>
           <button
             onClick={() => switchOccasion(ALL_SAVED)}
             disabled={step !== null}
