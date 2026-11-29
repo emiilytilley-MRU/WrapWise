@@ -163,7 +163,9 @@ export async function POST(req: Request) {
 
     // Combine so every idea is represented, with no duplicates
     const seen = new Set<string>();
-    const all = interleave(perIdea)
+    const combined = interleave(perIdea);
+    const genderFiltered = combined.filter((p) => wrongGender(p.title)).length;
+    const all = combined
       .filter((p) => !wrongGender(p.title))
       .filter((p) => {
         if (seen.has(p.url)) return false;
@@ -184,6 +186,13 @@ export async function POST(req: Request) {
       bundles,
       extras,
       usedTavily: needsTavily.length > 0,
+      stats: {
+        storesSearched: uniqueStores.length,
+        productsFound: all.length,
+        usedBigRetailers: needsTavily.length > 0,
+        rush,
+        genderFiltered,
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Product Scout failed";

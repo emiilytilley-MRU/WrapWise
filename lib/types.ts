@@ -10,7 +10,24 @@ export type Person = {
   occasion_budgets: Record<string, number> | null;
   occasion_settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean }> | null;
   custom_occasions: string[] | null;
+  feedback: Feedback[] | null;
   created_at?: string;
+};
+
+// A gift the user marked "not for them", and why
+export type Feedback = { url: string; title: string; reason: string; occasion: string; at: string };
+
+// What each agent did during one search (for the "How we picked these" panel)
+export type SearchStats = {
+  ideas: string[];
+  storesSearched: number;
+  productsFound: number;
+  usedBigRetailers: boolean;
+  rush: boolean;
+  genderFiltered: number;
+  reviewed: number;
+  passed: number;
+  removedExamples: { title: string; note: string }[];
 };
 
 export type Idea = {
@@ -57,6 +74,7 @@ export type GiftSearch = {
   picks: Pick[];
   pair: PairPick | null;
   sets: GiftSet[] | null;
+  stats: SearchStats | null;
   products: Product[];
   bundles: Bundle[];
   created_at: string;
@@ -68,5 +86,7 @@ export type KeptGift = {
   occasion: string;
   url: string;
   product: Product;
+  bought: boolean;
+  bought_at: string | null;
   created_at: string;
 };

@@ -39,6 +39,13 @@ export async function POST(req: Request) {
 
     const request = String(person.request ?? "").trim();
     const timing = person.timing as { urgency: string; needBy: string } | null;
+    const feedback = (Array.isArray(person.feedback) ? person.feedback : []) as { title: string; reason: string }[];
+    const feedbackText = feedback.length
+      ? `\nGifts the user said were NOT right for them (avoid anything similar): ${feedback
+          .slice(-10)
+          .map((f) => `${f.title} (${f.reason})`)
+          .join("; ")}`
+      : "";
     const about = `Name: ${person.name}
 Relationship: ${person.relationship}
 Age range: ${person.age_range ?? "not given"}
@@ -50,7 +57,7 @@ Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time
       timing && (timing.urgency === "rush" || timing.urgency === "late")
         ? `\nTime: needed by ${timing.needBy}, very soon. Prefer products from big retailers (store names ending in .ca or .com) over small online shops.`
         : ""
-    }`;
+    }${feedbackText}`;
 
     // Agent 3: Review Analyst — checks every product for fit
     const reviewPrompt = `You are the Review Analyst agent for WrapWise, a Canadian gift-finding app.
@@ -87,7 +94,18 @@ Reply with JSON only, in this exact shape:
 
     // Conditional: if fewer than 3 products pass the review, skip the Curator
     if (scores.size < 3) {
-      return NextResponse.json({ intro: "", picks: [], pair: null, sets: [], fallback: true });
+      const removedExamples = reviews
+        .filter((r) => !scores.has(r.id) && items[r.id] && r.note)
+        .slice(0, 3)
+        .map((r) => ({ title: items[r.id].title, note: String(r.note) }));
+      return NextResponse.json({
+        intro: "",
+        picks: [],
+        pair: null,
+        sets: [],
+        fallback: true,
+        stats: { reviewed: items.length, passed: scores.size, removedExamples },
+      });
     }
 
     const indexOf = (p: Product) => items.findIndex((q) => q.url === p.url);
@@ -138,6 +156,11 @@ Reply with JSON only, in this exact shape:
 
     const curated = await askGemini(curatePrompt);
 
+    const removedExamples = reviews
+      .filter((r) => !scores.has(r.id) && items[r.id] && r.note)
+      .slice(0, 3)
+      .map((r) => ({ title: items[r.id].title, note: String(r.note) }));
+
     const picks = (Array.isArray(curated.topPicks) ? curated.topPicks : [])
       .filter((t: { id: number }) => scores.has(t.id))
       .slice(0, 3)
@@ -172,6 +195,7 @@ Reply with JSON only, in this exact shape:
       sets,
       approved,
       fallback: picks.length === 0,
+      stats: { reviewed: items.length, passed: scores.size, removedExamples },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Curator failed";

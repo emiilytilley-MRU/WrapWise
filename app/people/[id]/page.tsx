@@ -17,11 +17,23 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
   soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
   normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
 };
-import type { GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product } from "@/lib/types";
+import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats } from "@/lib/types";
+import AgentPanel from "@/components/AgentPanel";
 
 const supabase = createClient();
 
 const ALL_SAVED = "__all__";
+
+// One-click ways to steer a new search
+const REFINES = [
+  { label: "Cheaper", request: "cheaper options, well under the budget" },
+  { label: "More practical", request: "more practical, everyday-useful gifts" },
+  { label: "Experience gifts", request: "experiences or activities instead of things" },
+  { label: "Something handmade", request: "handmade or small-batch gifts" },
+  { label: "Surprise me", request: "something unexpected they wouldn't buy for themselves" },
+];
+
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 type Step = "plan" | "scout" | "curate" | "save";
 
@@ -79,6 +91,7 @@ function PersonProfile() {
   const [profileError, setProfileError] = useState("");
   const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
 
   // Load the person, their saved searches and kept gifts
   useEffect(() => {
@@ -115,6 +128,7 @@ function PersonProfile() {
 
   function switchOccasion(o: string) {
     setOccasion(o);
+    setBudgetDraft(null);
     setActiveSearchId(null);
     setRequest("");
     setError("");
@@ -143,9 +157,10 @@ function PersonProfile() {
   }
 
   // Runs all 4 agents, then saves the results
-  async function runSearch() {
+  async function runSearch(requestOverride?: string) {
     if (!person) return;
     setError("");
+    const requestText = (requestOverride ?? request).trim();
 
     // Don't repeat gifts already shown for this occasion
     const seenProducts: Product[] = occasionSearches.flatMap((s) => [
@@ -154,12 +169,17 @@ function PersonProfile() {
       ...(s.bundles ?? []).flatMap((b) => b.items),
       ...(s.sets ?? []).flatMap((set) => set.items),
     ]);
-    const excludeUrls = [...new Set(seenProducts.map((p) => p.url))];
-    const avoid = [...new Set(seenProducts.map((p) => p.title))].slice(0, 15);
+    // Also skip anything already bought (any occasion) or marked "not for them"
+    const bought = kept.filter((k) => k.bought).map((k) => k.product);
+    const disliked = person.feedback ?? [];
+    const excludeUrls = [
+      ...new Set([...seenProducts.map((p) => p.url), ...bought.map((p) => p.url), ...disliked.map((f) => f.url)]),
+    ];
+    const avoid = [...new Set([...bought.map((p) => p.title), ...seenProducts.map((p) => p.title)])].slice(0, 15);
     // Conditional: how much time is left changes what the agents look for
     const t = timingFor(occasion, person.occasion_settings);
     const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
-    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request, timing };
+    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request: requestText, timing };
 
     try {
       // Agent 1: Profiler
@@ -176,6 +196,7 @@ function PersonProfile() {
       let intro = "";
       let picks: Pick[] = [];
       let sets: GiftSet[] = [];
+      let review = { reviewed: products.length + extras.length, passed: products.length, removedExamples: [] as { title: string; note: string }[] };
       if (products.length + extras.length > 0) {
         setStep("curate");
         try {
@@ -183,11 +204,24 @@ function PersonProfile() {
           intro = curated.intro ?? "";
           picks = curated.picks ?? [];
           sets = curated.sets ?? [];
+          if (curated.stats) review = curated.stats;
           if (!curated.fallback && Array.isArray(curated.approved)) products = curated.approved;
         } catch {
           // If the review step fails, still save the store results
         }
       }
+
+      const stats: SearchStats = {
+        ideas: (plan.ideas ?? []).map((i) => i.idea),
+        storesSearched: scout.stats?.storesSearched ?? 0,
+        productsFound: scout.stats?.productsFound ?? products.length + extras.length,
+        usedBigRetailers: Boolean(scout.stats?.usedBigRetailers),
+        rush: Boolean(scout.stats?.rush),
+        genderFiltered: scout.stats?.genderFiltered ?? 0,
+        reviewed: review.reviewed,
+        passed: review.passed,
+        removedExamples: review.removedExamples,
+      };
 
       // Save so it loads instantly next time (no Gemini calls)
       setStep("save");
@@ -196,7 +230,7 @@ function PersonProfile() {
         .insert({
           person_id: person.id,
           occasion,
-          request: request.trim() || null,
+          request: requestText || null,
           plan,
           intro,
           picks,
@@ -204,6 +238,7 @@ function PersonProfile() {
           sets,
           products,
           bundles: [],
+          stats,
         })
         .select()
         .single();
@@ -217,6 +252,66 @@ function PersonProfile() {
     } finally {
       setStep(null);
     }
+  }
+
+  // Open Edit profile and scroll up to it
+  function openEdit() {
+    setEditing(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  // Save a budget for just this occasion, right from the search box
+  async function saveOccasionBudget() {
+    if (!person || budgetDraft === null) return;
+    const amount = Number(budgetDraft);
+    const budgets = { ...(person.occasion_budgets ?? {}) };
+    if (budgetDraft.trim() === "" || !(amount > 0)) delete budgets[occasion];
+    else budgets[occasion] = Math.round(amount * 100) / 100;
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ occasion_budgets: budgets })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setPerson(data);
+    setBudgetDraft(null);
+  }
+
+  async function toggleBought(k: KeptGift) {
+    const bought = !k.bought;
+    const { data, error: updateError } = await supabase
+      .from("kept_gifts")
+      .update({ bought, bought_at: bought ? new Date().toISOString() : null })
+      .eq("id", k.id)
+      .select()
+      .single();
+    if (updateError) setError(updateError.message);
+    else setKept((prev) => prev.map((x) => (x.id === k.id ? data : x)));
+  }
+
+  // Save "not for them" feedback to the profile so future searches learn from it
+  async function notForThem(product: Product, reason: string) {
+    if (!person) return;
+    const entry: Feedback = {
+      url: product.url,
+      title: product.title,
+      reason,
+      occasion,
+      at: new Date().toISOString(),
+    };
+    const feedback = [...(person.feedback ?? []).filter((f) => f.url !== product.url), entry].slice(-40);
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ feedback })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) setError(updateError.message);
+    else setPerson(data);
   }
 
   async function removeKept(keptId: string) {
@@ -321,14 +416,21 @@ function PersonProfile() {
   const dislikeList = splitList(person.dislikes);
   const isAllSaved = occasion === ALL_SAVED;
   const currentBudget = isAllSaved ? null : budgetFor(person, occasion);
+  // Gifts marked "not for them" are hidden from results
+  const hiddenUrls = new Set((person.feedback ?? []).map((f) => f.url));
   // "More ideas" leaves out anything already shown in top picks or gift sets
   const shownUrls = new Set([
     ...(active?.picks ?? []).map((p) => p.product.url),
     ...(active?.sets ?? []).flatMap((set) => set.items.map((p) => p.url)),
   ]);
-  const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url));
+  const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
   const stepIndex = step ? STEPS.findIndex((s) => s.key === step) : -1;
   const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
+  const visiblePicks = (active?.picks ?? []).filter((p) => !hiddenUrls.has(p.product.url));
+  const visibleSets = (active?.sets ?? []).filter((set) => set.items.every((p) => !hiddenUrls.has(p.url)));
+  const spent = occasionKept
+    .filter((k) => k.bought && k.bought_at && Date.now() - new Date(k.bought_at).getTime() < YEAR_MS)
+    .reduce((sum, k) => sum + (k.product.price ?? 0), 0);
 
   // Download a calendar reminder for one week before the need-by date
   function downloadReminder() {
@@ -493,10 +595,7 @@ function PersonProfile() {
             );
           })}
           <button
-            onClick={() => {
-              setEditing(true);
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
+            onClick={openEdit}
             disabled={step !== null}
             className="-mb-px border-b-2 border-transparent px-4 py-3 text-meta font-medium text-accent hover:text-ink"
           >
@@ -531,11 +630,22 @@ function PersonProfile() {
                     <h2 className="font-display text-heading">{o}</h2>
                     <p className="text-meta text-muted">
                       {items.length} saved{total > 0 && ` · about $${total.toFixed(2)} total`}
+                      {items.some((k) => k.bought) && ` · ${items.filter((k) => k.bought).length} bought`}
                     </p>
                   </div>
                   <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
                     {items.map((k) => (
-                      <GiftCard key={k.id} product={k.product} kept onToggleKeep={() => removeKept(k.id)} />
+                      <div key={k.id} className="flex flex-col gap-2">
+                        <GiftCard product={k.product} kept onToggleKeep={() => removeKept(k.id)} />
+                        <button
+                          onClick={() => toggleBought(k)}
+                          className={`rounded-full py-1.5 text-meta font-medium ${
+                            k.bought ? "bg-brand text-white" : "border border-line bg-white text-muted hover:border-brand hover:text-brand"
+                          }`}
+                        >
+                          {k.bought ? "✓ Bought" : "Mark as bought"}
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </section>
@@ -551,12 +661,41 @@ function PersonProfile() {
                   <h2 className="text-subheading font-semibold">
                     {occasion} gifts for {firstName}
                   </h2>
-                  <p className="text-meta text-muted">
-                    Budget: {currentBudget !== null ? `up to $${currentBudget}` : "not set"}
-                    <button onClick={() => setEditing(true)} className="ml-2 text-brand hover:underline">
-                      Change
-                    </button>
-                  </p>
+                  {budgetDraft === null ? (
+                    <p className="text-meta text-muted">
+                      Budget: {currentBudget !== null ? `up to $${currentBudget}` : "not set"}
+                      <button
+                        onClick={() => setBudgetDraft(String(person.occasion_budgets?.[occasion] ?? currentBudget ?? ""))}
+                        className="ml-2 font-medium text-brand underline-offset-2 hover:underline"
+                      >
+                        Change
+                      </button>
+                    </p>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        saveOccasionBudget();
+                      }}
+                      className="flex items-center gap-2 text-meta"
+                    >
+                      <span className="text-muted">{occasion} budget $</span>
+                      <input
+                        type="number"
+                        min="0"
+                        autoFocus
+                        value={budgetDraft}
+                        onChange={(e) => setBudgetDraft(e.target.value)}
+                        className="w-24 rounded-lg border border-line px-2 py-1 outline-none focus:border-brand"
+                      />
+                      <button type="submit" className="rounded-full bg-brand px-3 py-1 font-medium text-white hover:bg-brand-dark">
+                        Save
+                      </button>
+                      <button type="button" onClick={() => setBudgetDraft(null)} className="text-muted hover:text-ink">
+                        Cancel
+                      </button>
+                    </form>
+                  )}
                 </div>
                 <p className="mt-1 text-meta text-muted">
                   {active
@@ -592,11 +731,32 @@ function PersonProfile() {
                 ) : (
                   <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-meta text-muted">
                     No date set for {occasion}.{" "}
-                    <button onClick={() => setEditing(true)} className="font-medium text-brand hover:underline">
+                    <button onClick={openEdit} className="font-medium text-brand hover:underline">
                       Add a date
                     </button>{" "}
                     to get reminders and time-aware picks.
                   </p>
+                )}
+
+                {active && (
+                  <div className="mt-5">
+                    <p className="text-meta font-medium">Try a different direction</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {REFINES.map((r) => (
+                        <button
+                          key={r.label}
+                          onClick={() => {
+                            setRequest(r.request);
+                            runSearch(r.request);
+                          }}
+                          disabled={step !== null}
+                          className="rounded-full border border-accent/40 bg-white px-4 py-1.5 text-meta font-medium text-accent hover:border-accent hover:bg-accent/5 disabled:opacity-50"
+                        >
+                          {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 <label className="mt-5 block text-meta font-medium">
@@ -611,7 +771,7 @@ function PersonProfile() {
                 </label>
 
                 <button
-                  onClick={runSearch}
+                  onClick={() => runSearch()}
                   disabled={step !== null}
                   className="mt-4 rounded-full bg-brand px-6 py-2.5 font-medium text-white hover:bg-brand-dark disabled:opacity-50"
                 >
@@ -649,30 +809,35 @@ function PersonProfile() {
                 <>
                   {active.plan?.summary && <p className="rounded-2xl bg-brand/5 p-5 text-ink">{active.plan.summary}</p>}
 
-                  {active.picks.length > 0 && (
+                  {active.stats && (
+                    <AgentPanel stats={active.stats} picks={visiblePicks.length} sets={visibleSets.length} />
+                  )}
+
+                  {visiblePicks.length > 0 && (
                     <section>
                       <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">Top picks</h3>
                       {active.intro && <p className="mt-1 text-muted">{active.intro}</p>}
                       <div className="mt-4 grid gap-5 sm:grid-cols-3">
-                        {active.picks.map((pk, i) => (
+                        {visiblePicks.map((pk, i) => (
                           <GiftCard
                             key={`${pk.product.url}-${i}`}
                             product={pk.product}
                             reason={pk.reason}
                             kept={keptUrls.has(pk.product.url)}
                             onToggleKeep={toggleKeep}
+                            onNotForThem={notForThem}
                           />
                         ))}
                       </div>
                     </section>
                   )}
 
-                  {(active.sets ?? []).length > 0 && (
+                  {visibleSets.length > 0 && (
                     <section>
                       <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">Gift sets</h3>
                       <p className="mt-1 text-muted">Gifts that go together, each under ${currentBudget ?? active.plan?.budgetMax} total.</p>
                       <div className="mt-4 space-y-6">
-                        {(active.sets ?? []).map((set, i) => (
+                        {visibleSets.map((set, i) => (
                           <div key={`${set.theme}-${i}`} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
                               <h4 className="text-subheading font-semibold text-accent">{set.theme}</h4>
@@ -695,7 +860,7 @@ function PersonProfile() {
                     </section>
                   )}
 
-                  {(active.sets ?? []).length === 0 && active.pair && (
+                  {visibleSets.length === 0 && active.pair && (
                     <section>
                       <h3 className="font-display text-heading">Gift pair</h3>
                       <p className="mt-1 text-muted">{active.pair.reason}</p>
@@ -716,13 +881,19 @@ function PersonProfile() {
                       <h3 className="text-subheading font-semibold">More ideas</h3>
                       <div className="mt-4 grid gap-5 sm:grid-cols-3">
                         {moreIdeas.map((p, i) => (
-                          <GiftCard key={`${p.url}-${i}`} product={p} kept={keptUrls.has(p.url)} onToggleKeep={toggleKeep} />
+                          <GiftCard
+                            key={`${p.url}-${i}`}
+                            product={p}
+                            kept={keptUrls.has(p.url)}
+                            onToggleKeep={toggleKeep}
+                            onNotForThem={notForThem}
+                          />
                         ))}
                       </div>
                     </section>
                   )}
 
-                  {active.picks.length === 0 && moreIdeas.length === 0 && (
+                  {visiblePicks.length === 0 && moreIdeas.length === 0 && (
                     <p className="text-muted">No strong matches this time. Try adding more interests or a different request.</p>
                   )}
                 </>
@@ -731,6 +902,27 @@ function PersonProfile() {
 
             {/* Sidebar: kept gifts + history */}
             <aside className="space-y-6">
+              {currentBudget !== null && (
+                <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+                  <h3 className="text-subheading font-semibold">{occasion} budget</h3>
+                  <p className="mt-2 text-body">
+                    <span className="font-semibold text-accent">${spent.toFixed(2)}</span> of ${currentBudget} spent
+                  </p>
+                  <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-cream">
+                    <div
+                      className={`h-full rounded-full ${spent > currentBudget ? "bg-red-500" : "bg-accent"}`}
+                      style={{ width: `${Math.min(100, (spent / currentBudget) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="mt-2 text-meta text-muted">
+                    {spent > currentBudget
+                      ? `$${(spent - currentBudget).toFixed(2)} over budget`
+                      : `$${(currentBudget - spent).toFixed(2)} left`}
+                    . Mark saved gifts as bought to track spending.
+                  </p>
+                </section>
+              )}
+
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
                 <h3 className="text-subheading font-semibold">Saved for {occasion}</h3>
                 {occasionKept.length === 0 ? (
@@ -759,6 +951,14 @@ function PersonProfile() {
                             {k.product.store}
                             {k.product.price !== null && ` · $${k.product.price.toFixed(2)}`}
                           </p>
+                          <button
+                            onClick={() => toggleBought(k)}
+                            className={`mt-1 rounded-full px-2.5 py-0.5 text-meta font-medium ${
+                              k.bought ? "bg-brand text-white" : "border border-line text-muted hover:border-brand hover:text-brand"
+                            }`}
+                          >
+                            {k.bought ? "✓ Bought" : "Mark as bought"}
+                          </button>
                         </div>
                         <button
                           onClick={() => removeKept(k.id)}

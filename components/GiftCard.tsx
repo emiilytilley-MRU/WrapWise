@@ -1,12 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import type { Product } from "@/lib/types";
+
+const REASONS = ["Already has it", "Not their style", "Wrong interest", "Too expensive", "Too generic"];
 
 type Props = {
   product: Product;
   reason?: string;
   kept?: boolean;
   onToggleKeep?: (product: Product) => void;
+  onNotForThem?: (product: Product, reason: string) => void;
 };
 
 // Simple gift-box icon, used when a store doesn't share a product photo
@@ -22,7 +26,8 @@ export function GiftIcon({ className = "" }: { className?: string }) {
   );
 }
 
-export default function GiftCard({ product, reason, kept = false, onToggleKeep }: Props) {
+export default function GiftCard({ product, reason, kept = false, onToggleKeep, onNotForThem }: Props) {
+  const [asking, setAsking] = useState(false);
   const price = product.price !== null ? `$${product.price.toFixed(2)}` : "See price on site";
 
   return (
@@ -67,6 +72,37 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep }
         <p className="font-semibold text-accent">{price}</p>
         {product.shipNote && <p className="text-meta text-muted">⏱ {product.shipNote}</p>}
         {reason && <p className="mt-2 border-t-2 border-accent/30 pt-2 text-muted">{reason}</p>}
+
+        {onNotForThem && !asking && (
+          <button
+            onClick={() => setAsking(true)}
+            className="mt-auto self-start pt-3 text-meta text-muted hover:text-ink"
+          >
+            👎 Not for them
+          </button>
+        )}
+        {onNotForThem && asking && (
+          <div className="mt-3 rounded-xl bg-paper p-3">
+            <p className="text-meta font-medium">What&apos;s wrong with it?</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {REASONS.map((r) => (
+                <button
+                  key={r}
+                  onClick={() => {
+                    setAsking(false);
+                    onNotForThem(product, r);
+                  }}
+                  className="rounded-full border border-line bg-white px-2.5 py-1 text-meta hover:border-accent hover:text-accent"
+                >
+                  {r}
+                </button>
+              ))}
+              <button onClick={() => setAsking(false)} className="px-2 py-1 text-meta text-muted hover:text-ink">
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
