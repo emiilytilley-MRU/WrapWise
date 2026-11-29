@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import ProfilerButton from "@/components/ProfilerButton";
 
 const supabase = createClient();
 
@@ -132,15 +133,6 @@ export default function PeoplePage() {
         </label>
 
         <label className="block">
-          Occasion (e.g. Birthday, Christmas)
-          <input
-            className="mt-1 w-full rounded border p-2"
-            value={occasion}
-            onChange={(e) => setOccasion(e.target.value)}
-          />
-        </label>
-
-        <label className="block">
           Budget ($)
           <input
             type="number"
@@ -198,10 +190,10 @@ export default function PeoplePage() {
                 Delete
               </button>
             </div>
-            {p.occasion && <p className="text-sm">Occasion: {p.occasion}</p>}
             {p.budget !== null && <p className="text-sm">Budget: ${p.budget}</p>}
             {p.interests && <p className="text-sm">Interests: {p.interests}</p>}
-            {p.dislikes && <p className="text-sm">Dislikes: {p.dislikes}</p>}
+            {p.dislikes && <p className="text-sm">Dislikes: {p.dislikes}</p>} 
+            <ProfilerButton person={p} />
           </div>
         ))}
       </section>
