@@ -19,6 +19,7 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
 };
 import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats } from "@/lib/types";
 import AgentPanel from "@/components/AgentPanel";
+import ShareButton from "@/components/ShareButton";
 
 const supabase = createClient();
 
@@ -615,6 +616,14 @@ function PersonProfile() {
         {isAllSaved ? (
           /* All saved gifts, grouped by occasion */
           <div className="mt-8 space-y-10">
+            {kept.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-5 shadow-sm">
+                <p className="text-muted">
+                  Share {firstName}&apos;s saved gifts so family and friends don&apos;t buy the same thing.
+                </p>
+                <ShareButton personId={person.id} occasion={null} label={`all of ${firstName}'s saved gifts`} />
+              </div>
+            )}
             {kept.length === 0 && (
               <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
                 <p className="text-subheading font-semibold">No saved gifts yet</p>
@@ -924,7 +933,12 @@ function PersonProfile() {
               )}
 
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-                <h3 className="text-subheading font-semibold">Saved for {occasion}</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-subheading font-semibold">Saved for {occasion}</h3>
+                  {occasionKept.length > 0 && (
+                    <ShareButton personId={person.id} occasion={occasion} label={`${firstName}'s ${occasion} list`} />
+                  )}
+                </div>
                 {occasionKept.length === 0 ? (
                   <p className="mt-2 text-meta text-muted">Tap ♡ on any gift to save it here.</p>
                 ) : (
