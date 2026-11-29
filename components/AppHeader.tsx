@@ -18,7 +18,7 @@ export default function AppHeader({ email }: { email: string | null }) {
   return (
     <header className="border-b border-line bg-white">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-        <Link href="/people" aria-label="WrapWise home">
+        <Link href="/" aria-label="WrapWise home page">
           <Logo />
         </Link>
         <nav className="flex items-center gap-6 text-meta">

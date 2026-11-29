@@ -8,7 +8,8 @@ export type Person = {
   age_range: string | null;
   gender: string | null;
   occasion_budgets: Record<string, number> | null;
-  occasion_settings: Record<string, { date?: string; leadDays?: number }> | null;
+  occasion_settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean }> | null;
+  custom_occasions: string[] | null;
   created_at?: string;
 };
 
