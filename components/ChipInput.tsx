@@ -31,7 +31,7 @@ export default function ChipInput({ values, onChange, placeholder, tone = "cream
   return (
     <div className="mt-1 flex min-h-[42px] w-full flex-wrap items-center gap-2 rounded-lg border border-line bg-white px-2 py-1.5 focus-within:border-brand">
       {values.map((v) => (
-        <span key={v} className={`flex items-center gap-1 rounded-full px-3 py-1 text-sm ${chipClass}`}>
+        <span key={v} className={`flex items-center gap-1 rounded-full px-3 py-1 text-meta ${chipClass}`}>
           {v}
           <button
             type="button"
@@ -56,7 +56,7 @@ export default function ChipInput({ values, onChange, placeholder, tone = "cream
         }}
         onBlur={addFromText}
         placeholder={values.length === 0 ? placeholder : "Add another..."}
-        className="min-w-[140px] flex-1 bg-transparent px-1 py-1 text-sm outline-none"
+        className="min-w-[140px] flex-1 bg-transparent px-1 py-1 text-meta outline-none"
       />
     </div>
   );

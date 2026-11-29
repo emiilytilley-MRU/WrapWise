@@ -35,8 +35,8 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep }
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-brand shadow-sm">
               <GiftIcon className="h-8 w-8" />
             </div>
-            <p className="text-sm font-semibold text-ink">{product.store}</p>
-            <p className="text-xs text-muted">View photo on store site</p>
+            <p className="text-meta font-semibold text-ink">{product.store}</p>
+            <p className="text-meta text-muted">View photo on store site</p>
           </div>
         )}
       </a>
@@ -46,7 +46,7 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep }
           onClick={() => onToggleKeep(product)}
           aria-label={kept ? "Remove from kept gifts" : "Keep this gift"}
           title={kept ? "Remove from kept gifts" : "Keep this gift"}
-          className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg shadow ${
+          className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-subheading shadow ${
             kept ? "text-accent" : "text-muted hover:text-accent"
           }`}
         >
@@ -54,7 +54,7 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep }
         </button>
       )}
 
-      <div className="flex flex-1 flex-col gap-1 p-4 text-sm">
+      <div className="flex flex-1 flex-col gap-1 p-4 text-meta">
         <a
           href={product.url}
           target="_blank"
@@ -64,8 +64,8 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep }
           {product.title}
         </a>
         <p className="text-muted">{product.store}</p>
-        <p className="font-semibold text-ink">{price}</p>
-        {reason && <p className="mt-2 border-t border-line pt-2 text-muted">{reason}</p>}
+        <p className="font-semibold text-accent">{price}</p>
+        {reason && <p className="mt-2 border-t-2 border-accent/30 pt-2 text-muted">{reason}</p>}
       </div>
     </div>
   );

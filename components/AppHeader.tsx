@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import Logo from "@/components/Logo";
 
 const supabase = createClient();
 
@@ -17,10 +18,10 @@ export default function AppHeader({ email }: { email: string | null }) {
   return (
     <header className="border-b border-line bg-white">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-        <Link href="/people" className="font-serif text-2xl font-bold text-brand">
-          WrapWise
+        <Link href="/people" aria-label="WrapWise home">
+          <Logo />
         </Link>
-        <nav className="flex items-center gap-6 text-sm">
+        <nav className="flex items-center gap-6 text-meta">
           <Link href="/people" className="font-medium text-ink hover:text-brand">
             My People
           </Link>

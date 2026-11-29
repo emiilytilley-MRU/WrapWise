@@ -56,7 +56,7 @@ export default function PeoplePage() {
       <main className="mx-auto w-full max-w-6xl px-6 py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-serif text-4xl font-bold text-ink">My People</h1>
+            <h1 className="font-display text-title text-ink">My People</h1>
             <p className="mt-2 text-muted">Save the people you shop for, then find gifts for every occasion.</p>
           </div>
           {!showForm && (
@@ -82,11 +82,11 @@ export default function PeoplePage() {
           </div>
         )}
 
-        {!showForm && error && <p className="mt-6 text-sm text-red-600">{error}</p>}
+        {!showForm && error && <p className="mt-6 text-meta text-red-600">{error}</p>}
 
         {loaded && people.length === 0 && !showForm && (
           <div className="mt-10 rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-            <p className="text-lg font-semibold">No one saved yet</p>
+            <p className="text-subheading font-semibold">No one saved yet</p>
             <p className="mt-1 text-muted">Add someone you shop for to start finding gifts.</p>
           </div>
         )}
@@ -96,15 +96,15 @@ export default function PeoplePage() {
             <Link
               key={p.id}
               href={`/people/${p.id}`}
-              className="group rounded-2xl border border-line bg-white p-6 shadow-sm transition hover:border-brand hover:shadow-md"
+              className="group rounded-2xl border border-line border-t-4 border-t-accent bg-white p-6 shadow-sm transition hover:border-brand hover:border-t-accent hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-xl font-semibold group-hover:text-brand">{p.name}</h2>
-                <span className="rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand">
+                <h2 className="text-subheading font-semibold group-hover:text-brand">{p.name}</h2>
+                <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
                   {p.relationship}
                 </span>
               </div>
-              <p className="mt-3 text-sm text-muted">
+              <p className="mt-3 text-meta text-muted">
                 {[p.age_range, p.budget !== null ? `Budget up to $${p.budget}` : null].filter(Boolean).join(" · ")}
               </p>
               {p.interests && (
@@ -115,13 +115,13 @@ export default function PeoplePage() {
                     .filter(Boolean)
                     .slice(0, 4)
                     .map((i) => (
-                      <span key={i} className="rounded-full bg-cream px-3 py-1 text-xs text-ink">
+                      <span key={i} className="rounded-full bg-cream px-3 py-1 text-meta text-ink">
                         {i}
                       </span>
                     ))}
                 </div>
               )}
-              <p className="mt-5 text-sm font-medium text-brand">View gifts →</p>
+              <p className="mt-5 text-meta font-medium text-accent">View gifts →</p>
             </Link>
           ))}
         </div>

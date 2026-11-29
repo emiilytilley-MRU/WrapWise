@@ -280,7 +280,7 @@ function PersonProfile() {
       <>
         <AppHeader email={email} />
         <main className="mx-auto w-full max-w-6xl px-6 py-10">
-          <p className="text-lg font-semibold">We couldn&apos;t find that person.</p>
+          <p className="text-subheading font-semibold">We couldn&apos;t find that person.</p>
           <Link href="/people" className="mt-2 inline-block text-brand">
             ← Back to My People
           </Link>
@@ -321,7 +321,7 @@ function PersonProfile() {
     <>
       <AppHeader email={email} />
       <main className="mx-auto w-full max-w-6xl px-6 py-8">
-        <Link href="/people" className="text-sm text-muted hover:text-brand">
+        <Link href="/people" className="text-meta text-muted hover:text-brand">
           ← My People
         </Link>
 
@@ -341,34 +341,34 @@ function PersonProfile() {
                 setProfileError("");
               }}
             />
-            <button onClick={deletePerson} className="mt-3 text-sm text-muted hover:text-red-600">
+            <button onClick={deletePerson} className="mt-3 text-meta text-muted hover:text-red-600">
               Delete {person.name}
             </button>
           </div>
         ) : (
-          <section className="mt-4 rounded-2xl border border-line bg-white p-6 shadow-sm">
+          <section className="mt-4 rounded-2xl border border-line border-t-4 border-t-accent bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
-                <h1 className="font-serif text-4xl font-bold">{person.name}</h1>
-                <span className="rounded-full bg-brand/10 px-3 py-1 text-sm font-medium text-brand">
+                <h1 className="font-display text-title">{person.name}</h1>
+                <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
                   {person.relationship}
                 </span>
                 {person.age_range && (
-                  <span className="rounded-full border border-line px-3 py-1 text-sm text-muted">{person.age_range}</span>
+                  <span className="rounded-full bg-accent/10 px-3 py-1 text-meta font-medium text-accent">{person.age_range}</span>
                 )}
               </div>
               <button
                 onClick={() => setEditing(true)}
-                className="rounded-full border border-line px-4 py-2 text-sm font-medium hover:border-brand hover:text-brand"
+                className="rounded-full border border-line px-4 py-2 text-meta font-medium hover:border-brand hover:text-brand"
               >
                 Edit profile
               </button>
             </div>
 
-            <div className="mt-5 grid gap-4 text-sm sm:grid-cols-3">
+            <div className="mt-5 grid gap-4 text-meta sm:grid-cols-3">
               <div>
                 <p className="font-medium text-muted">Usual budget</p>
-                <p className="mt-1 text-lg font-semibold">{person.budget !== null ? `$${person.budget}` : "Not set"}</p>
+                <p className="mt-1 text-subheading font-semibold">{person.budget !== null ? `$${person.budget}` : "Not set"}</p>
                 {Object.keys(person.occasion_budgets ?? {}).length > 0 && (
                   <p className="mt-1 text-muted">
                     {Object.entries(person.occasion_budgets ?? {})
@@ -405,15 +405,15 @@ function PersonProfile() {
             <div className="mt-6 border-t border-line pt-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold">Suggested interests</p>
-                  <p className="text-sm text-muted">
+                  <p className="text-meta font-semibold">Suggested interests</p>
+                  <p className="text-meta text-muted">
                     Related interests {firstName} may also like. Adding them gives the search more to work with.
                   </p>
                 </div>
                 <button
                   onClick={getSuggestions}
                   disabled={suggesting}
-                  className="rounded-full border border-brand px-4 py-2 text-sm font-medium text-brand hover:bg-brand/5 disabled:opacity-50"
+                  className="rounded-full border border-accent px-4 py-2 text-meta font-medium text-accent hover:bg-accent/5 disabled:opacity-50"
                 >
                   {suggesting ? "Thinking..." : suggestions.length > 0 ? "Suggest different ones" : "Suggest interests"}
                 </button>
@@ -425,15 +425,15 @@ function PersonProfile() {
                       key={s.interest}
                       onClick={() => addInterest(s.interest)}
                       title={`Add ${s.interest}`}
-                      className="group rounded-xl border border-dashed border-brand/40 bg-white px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand/5"
+                      className="group rounded-xl border border-dashed border-accent/50 bg-white px-3 py-2 text-left text-meta hover:border-accent hover:bg-accent/5"
                     >
-                      <span className="font-medium text-brand">+ {s.interest}</span>
-                      {s.because && <span className="block text-xs text-muted">{s.because}</span>}
+                      <span className="font-medium text-accent">+ {s.interest}</span>
+                      {s.because && <span className="block text-meta text-muted">{s.because}</span>}
                     </button>
                   ))}
                 </div>
               )}
-              {profileError && <p className="mt-3 text-sm text-red-600">{profileError}</p>}
+              {profileError && <p className="mt-3 text-meta text-red-600">{profileError}</p>}
             </div>
           </section>
         )}
@@ -448,13 +448,13 @@ function PersonProfile() {
                 key={o}
                 onClick={() => switchOccasion(o)}
                 disabled={step !== null}
-                className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition ${
+                className={`-mb-px border-b-2 px-4 py-3 text-meta font-medium transition ${
                   isActive ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink"
                 }`}
               >
                 {o}
                 {count > 0 && (
-                  <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">♥ {count}</span>
+                  <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-meta text-accent">♥ {count}</span>
                 )}
               </button>
             );
@@ -462,7 +462,7 @@ function PersonProfile() {
           <button
             onClick={() => switchOccasion(ALL_SAVED)}
             disabled={step !== null}
-            className={`-mb-px ml-auto border-b-2 px-4 py-3 text-sm font-medium transition ${
+            className={`-mb-px ml-auto border-b-2 px-4 py-3 text-meta font-medium transition ${
               isAllSaved ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"
             }`}
           >
@@ -475,7 +475,7 @@ function PersonProfile() {
           <div className="mt-8 space-y-10">
             {kept.length === 0 && (
               <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-                <p className="text-lg font-semibold">No saved gifts yet</p>
+                <p className="text-subheading font-semibold">No saved gifts yet</p>
                 <p className="mt-1 text-muted">Tap ♡ on any gift in an occasion tab to save it here.</p>
               </div>
             )}
@@ -485,8 +485,8 @@ function PersonProfile() {
               return (
                 <section key={o}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="font-serif text-2xl font-bold">{o}</h2>
-                    <p className="text-sm text-muted">
+                    <h2 className="font-display text-heading">{o}</h2>
+                    <p className="text-meta text-muted">
                       {items.length} saved{total > 0 && ` · about $${total.toFixed(2)} total`}
                     </p>
                   </div>
@@ -505,23 +505,23 @@ function PersonProfile() {
             <div className="space-y-8">
               <section className="rounded-2xl border border-line bg-white p-6 shadow-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-xl font-semibold">
+                  <h2 className="text-subheading font-semibold">
                     {occasion} gifts for {firstName}
                   </h2>
-                  <p className="text-sm text-muted">
+                  <p className="text-meta text-muted">
                     Budget: {currentBudget !== null ? `up to $${currentBudget}` : "not set"}
                     <button onClick={() => setEditing(true)} className="ml-2 text-brand hover:underline">
                       Change
                     </button>
                   </p>
                 </div>
-                <p className="mt-1 text-sm text-muted">
+                <p className="mt-1 text-meta text-muted">
                   {active
                     ? `Showing results from ${formatDate(active.created_at)}. Search again for new ideas.`
                     : "WrapWise plans gift ideas from their interests, then searches Canadian stores."}
                 </p>
 
-                <label className="mt-5 block text-sm font-medium">
+                <label className="mt-5 block text-meta font-medium">
                   Anything specific this time? (optional)
                   <input
                     className="mt-1 w-full rounded-lg border border-line px-3 py-2 outline-none focus:border-brand"
@@ -541,7 +541,7 @@ function PersonProfile() {
                 </button>
 
                 {step && (
-                  <ol className="mt-5 space-y-2 text-sm">
+                  <ol className="mt-5 space-y-2 text-meta">
                     {STEPS.map((s, i) => (
                       <li key={s.key} className={i <= stepIndex ? "text-ink" : "text-muted/60"}>
                         <span className="mr-2 inline-block w-4">{i < stepIndex ? "✓" : i === stepIndex ? "•" : ""}</span>
@@ -552,12 +552,12 @@ function PersonProfile() {
                   </ol>
                 )}
 
-                {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+                {error && <p className="mt-4 text-meta text-red-600">{error}</p>}
               </section>
 
               {!active && !step && (
                 <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-                  <p className="text-lg font-semibold">No {occasion} ideas yet</p>
+                  <p className="text-subheading font-semibold">No {occasion} ideas yet</p>
                   <p className="mt-1 text-muted">Click Find gifts to get personalized picks for {firstName}.</p>
                 </div>
               )}
@@ -568,7 +568,7 @@ function PersonProfile() {
 
                   {active.picks.length > 0 && (
                     <section>
-                      <h3 className="font-serif text-2xl font-bold">Top picks</h3>
+                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">Top picks</h3>
                       {active.intro && <p className="mt-1 text-muted">{active.intro}</p>}
                       <div className="mt-4 grid gap-5 sm:grid-cols-3">
                         {active.picks.map((pk, i) => (
@@ -586,16 +586,16 @@ function PersonProfile() {
 
                   {(active.sets ?? []).length > 0 && (
                     <section>
-                      <h3 className="font-serif text-2xl font-bold">Gift sets</h3>
+                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">Gift sets</h3>
                       <p className="mt-1 text-muted">Gifts that go together, each under ${currentBudget ?? active.plan?.budgetMax} total.</p>
                       <div className="mt-4 space-y-6">
                         {(active.sets ?? []).map((set, i) => (
                           <div key={`${set.theme}-${i}`} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <h4 className="text-lg font-semibold text-brand">{set.theme}</h4>
+                              <h4 className="text-subheading font-semibold text-accent">{set.theme}</h4>
                               <p className="font-semibold">Together ${set.total.toFixed(2)}</p>
                             </div>
-                            {set.reason && <p className="mt-1 text-sm text-muted">{set.reason}</p>}
+                            {set.reason && <p className="mt-1 text-meta text-muted">{set.reason}</p>}
                             <div className="mt-4 grid gap-4 sm:grid-cols-3">
                               {set.items.map((p, j) => (
                                 <GiftCard
@@ -614,15 +614,15 @@ function PersonProfile() {
 
                   {(active.sets ?? []).length === 0 && active.pair && (
                     <section>
-                      <h3 className="font-serif text-2xl font-bold">Gift pair</h3>
+                      <h3 className="font-display text-heading">Gift pair</h3>
                       <p className="mt-1 text-muted">{active.pair.reason}</p>
                       <div className="mt-4 grid gap-5 sm:grid-cols-3">
                         {active.pair.bundle.items.map((p, i) => (
                           <GiftCard key={`${p.url}-${i}`} product={p} kept={keptUrls.has(p.url)} onToggleKeep={toggleKeep} />
                         ))}
                         <div className="flex flex-col justify-center rounded-2xl border border-line bg-white p-5">
-                          <p className="text-sm text-muted">Together</p>
-                          <p className="text-2xl font-bold">${active.pair.bundle.total.toFixed(2)}</p>
+                          <p className="text-meta text-muted">Together</p>
+                          <p className="text-heading font-bold">${active.pair.bundle.total.toFixed(2)}</p>
                         </div>
                       </div>
                     </section>
@@ -630,7 +630,7 @@ function PersonProfile() {
 
                   {moreIdeas.length > 0 && (
                     <section>
-                      <h3 className="text-lg font-semibold">More ideas</h3>
+                      <h3 className="text-subheading font-semibold">More ideas</h3>
                       <div className="mt-4 grid gap-5 sm:grid-cols-3">
                         {moreIdeas.map((p, i) => (
                           <GiftCard key={`${p.url}-${i}`} product={p} kept={keptUrls.has(p.url)} onToggleKeep={toggleKeep} />
@@ -649,9 +649,9 @@ function PersonProfile() {
             {/* Sidebar: kept gifts + history */}
             <aside className="space-y-6">
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-                <h3 className="font-semibold">Saved for {occasion}</h3>
+                <h3 className="text-subheading font-semibold">Saved for {occasion}</h3>
                 {occasionKept.length === 0 ? (
-                  <p className="mt-2 text-sm text-muted">Tap ♡ on any gift to save it here.</p>
+                  <p className="mt-2 text-meta text-muted">Tap ♡ on any gift to save it here.</p>
                 ) : (
                   <ul className="mt-3 space-y-3">
                     {occasionKept.map((k) => (
@@ -663,7 +663,7 @@ function PersonProfile() {
                             <GiftIcon className="h-6 w-6" />
                           </div>
                         )}
-                        <div className="min-w-0 flex-1 text-sm">
+                        <div className="min-w-0 flex-1 text-meta">
                           <a
                             href={k.product.url}
                             target="_blank"
@@ -691,9 +691,9 @@ function PersonProfile() {
               </section>
 
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-                <h3 className="font-semibold">Search history</h3>
+                <h3 className="text-subheading font-semibold">Search history</h3>
                 {occasionSearches.length === 0 ? (
-                  <p className="mt-2 text-sm text-muted">No searches for {occasion} yet.</p>
+                  <p className="mt-2 text-meta text-muted">No searches for {occasion} yet.</p>
                 ) : (
                   <ul className="mt-3 space-y-2">
                     {occasionSearches.map((s) => {
@@ -702,7 +702,7 @@ function PersonProfile() {
                         <li key={s.id}>
                           <button
                             onClick={() => setActiveSearchId(s.id)}
-                            className={`w-full rounded-lg px-3 py-2 text-left text-sm transition ${
+                            className={`w-full rounded-lg px-3 py-2 text-left text-meta transition ${
                               isActive ? "bg-brand/10 text-brand" : "hover:bg-paper"
                             }`}
                           >

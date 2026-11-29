@@ -1,23 +1,47 @@
 @import "tailwindcss";
 
+/* Fonts: Bricolage Grotesque (the logo font) for headings, Karla for everything else */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-karla), Arial, Helvetica, sans-serif;
+  --font-display: var(--font-bricolage), Arial, Helvetica, sans-serif;
 }
 
-/* WrapWise colours — change these in one place to restyle the whole site */
+/* WrapWise colour scheme — change these in one place to restyle the whole site */
 @theme {
-  --color-brand: #1d627a;
-  --color-brand-dark: #154b5d;
-  --color-accent: #c4673f;
-  --color-ink: #1f2a30;
-  --color-muted: #5f6f77;
-  --color-line: #e2e7e9;
-  --color-paper: #f8f6f2;
+  --color-brand: #1d627a;      /* Ocean teal: buttons, links, logo */
+  --color-brand-dark: #164d60; /* Darker teal for button hover */
+  --color-accent: #bf6347;     /* Terracotta: hearts, highlights */
+  --color-cream: #f3ebdd;      /* Soft fills, tags */
+  --color-paper: #faf7f1;      /* Page background */
+  --color-ink: #23303a;        /* Body text */
+  --color-muted: #5f6f77;      /* Secondary text */
+  --color-line: #e6e0d6;       /* Borders */
+
+  /* Text sizes — every page uses only these six */
+  --text-display: 3.75rem;     /* Home page headline (60px) */
+  --text-display--line-height: 1.1;
+  --text-title: 2.5rem;        /* Page titles (40px) */
+  --text-title--line-height: 1.15;
+  --text-heading: 1.75rem;     /* Section headings (28px) */
+  --text-heading--line-height: 1.25;
+  --text-subheading: 1.25rem;  /* Card and step titles (20px) */
+  --text-subheading--line-height: 1.35;
+  --text-body: 1.0625rem;      /* Body text (17px) */
+  --text-body--line-height: 1.6;
+  --text-meta: 0.9375rem;      /* Labels, store names, small details (15px) */
+  --text-meta--line-height: 1.5;
 }
 
 body {
   background: var(--color-paper);
   color: var(--color-ink);
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  font-family: var(--font-karla), Arial, Helvetica, sans-serif;
+}
+
+/* Headings match the logo: bold with slightly tight letter spacing */
+.font-display {
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }

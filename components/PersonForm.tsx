@@ -107,15 +107,15 @@ export default function PersonForm({
 
   return (
     <form onSubmit={handleSubmit} className="rounded-2xl border border-line bg-white p-6 shadow-sm">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <h2 className="text-subheading font-semibold">{title}</h2>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-medium">
+        <label className="block text-meta font-medium">
           Name
           <input className={inputClass} value={v.name} onChange={(e) => update("name", e.target.value)} />
         </label>
 
-        <label className="block text-sm font-medium">
+        <label className="block text-meta font-medium">
           Relationship
           <select className={inputClass} value={v.relationship} onChange={(e) => update("relationship", e.target.value)}>
             {RELATIONSHIPS.map((r) => (
@@ -126,7 +126,7 @@ export default function PersonForm({
           </select>
         </label>
 
-        <label className="block text-sm font-medium">
+        <label className="block text-meta font-medium">
           Age range
           <select className={inputClass} value={v.age_range} onChange={(e) => update("age_range", e.target.value)}>
             <option value="">Not sure</option>
@@ -138,7 +138,7 @@ export default function PersonForm({
           </select>
         </label>
 
-        <label className="block text-sm font-medium">
+        <label className="block text-meta font-medium">
           Usual budget ($)
           <input
             type="number"
@@ -149,7 +149,7 @@ export default function PersonForm({
           />
         </label>
 
-        <div className="block text-sm font-medium sm:col-span-2">
+        <div className="block text-meta font-medium sm:col-span-2">
           Interests
           <ChipInput
             values={v.interests}
@@ -158,7 +158,7 @@ export default function PersonForm({
           />
         </div>
 
-        <div className="block text-sm font-medium sm:col-span-2">
+        <div className="block text-meta font-medium sm:col-span-2">
           Dislikes (optional)
           <ChipInput
             values={v.dislikes}
@@ -171,11 +171,11 @@ export default function PersonForm({
 
       {showOccasionBudgets && (
         <div className="mt-6">
-          <h3 className="text-sm font-semibold">Budget by occasion</h3>
-          <p className="text-sm text-muted">Leave blank to use the usual budget.</p>
+          <h3 className="text-meta font-semibold">Budget by occasion</h3>
+          <p className="text-meta text-muted">Leave blank to use the usual budget.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             {occasionsFor(v.relationship).map((o) => (
-              <label key={o} className="block text-sm">
+              <label key={o} className="block text-meta">
                 {o}
                 <input
                   type="number"
@@ -191,7 +191,7 @@ export default function PersonForm({
         </div>
       )}
 
-      {(localError || error) && <p className="mt-4 text-sm text-red-600">{localError || error}</p>}
+      {(localError || error) && <p className="mt-4 text-meta text-red-600">{localError || error}</p>}
 
       <div className="mt-6 flex items-center gap-3">
         <button
