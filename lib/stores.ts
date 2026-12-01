@@ -52,6 +52,9 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Flaman Fitness", domain: "flamanfitness.com", category: "sports" },
   { name: "Kit and Ace", domain: "kitandace.com", category: "sports" },
   { name: "Mika Yoga Wear", domain: "mikayogawear.com", category: "sports", audience: "women" },
+  { name: "HockeyShot", domain: "hockeyshot.ca", category: "sports" },
+  { name: "Halfmoon", domain: "shophalfmoon.com", category: "sports" },
+  { name: "Lolë", domain: "www.lolelife.com", category: "sports", audience: "women" },
 
   // Tech accessories
   { name: "Pela Case", domain: "pelacase.ca", category: "tech" },
@@ -104,6 +107,7 @@ export const SHOPIFY_STORES: Store[] = [
   // Plants
   { name: "Plant", domain: "plantshop.ca", category: "plants" },
   { name: "The Botanist", domain: "thebotanistcalgary.com", category: "plants" },
+  { name: "Crown Flora Studio", domain: "crownflorastudio.com", category: "plants" },
 
   // Art supplies
   { name: "Opus", domain: "opusartsupplies.com", category: "art" },
@@ -123,6 +127,8 @@ export const SHOPIFY_STORES: Store[] = [
 
   // Pets
   { name: "Canada Pooch", domain: "canadapooch.com", category: "pets" },
+  { name: "The Foggy Dog", domain: "thefoggydog.com", category: "pets" },
+  { name: "RC Pets", domain: "rcpets.com", category: "pets" },
 ];
 
 // Big Canadian retailers that offer in-store pickup (for the "Pickup option" badge)
@@ -141,15 +147,15 @@ export const TAVILY_RETAILERS: Record<string, string[]> = {
   fashion: ["aritzia.com", "simons.ca", "roots.com"],
   books: ["indigo.ca", "staples.ca", "bookoutlet.ca"],
   sports: ["sportchek.ca", "prohockeylife.com", "sportinglife.ca", "runningroom.com", "lululemon.com", "golftown.com"],
-  tech: ["bestbuy.ca", "canadacomputers.com", "memoryexpress.com", "londondrugs.com", "dbrand.com"],
+  tech: ["bestbuy.ca", "canadacomputers.com", "memoryexpress.com", "londondrugs.com", "dbrand.com", "staples.ca", "visions.ca"],
   grooming: ["shoppersdrugmart.ca"],
   home: ["canadiantire.ca", "leevalley.com", "structube.com", "urbanbarn.com", "kitchenstuffplus.com"],
   food: ["purdys.com", "rogerschocolates.com", "bernardcallebaut.com"],
   jewellery: ["birks.com", "mejuri.com", "peoplesjewellers.com"],
   games: ["401games.ca", "toysrus.ca"],
-  plants: ["goldenacre.ca"],
-  art: ["deserres.ca"],
+  plants: ["goldenacre.ca", "homedepot.ca", "rona.ca"],
+  art: ["deserres.ca", "currys.com", "michaels.com"],
   outdoor: ["mec.ca", "altitude-sports.com", "campersvillage.com", "atmosphere.ca"],
   baby: ["snugglebugz.ca", "toysrus.ca"],
-  pets: ["petvalu.ca"],
+  pets: ["petvalu.ca", "petsmart.ca"],
 };

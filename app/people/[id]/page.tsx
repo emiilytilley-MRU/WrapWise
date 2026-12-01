@@ -11,6 +11,7 @@ import { allOccasions, relationshipLabel } from "@/lib/occasions";
 import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
 import EmptyState from "@/components/EmptyState";
+import { interestTip } from "@/lib/interestTips";
 import InfoTip from "@/components/InfoTip";
 
 const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
@@ -44,12 +45,16 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 // What "Refresh with my feedback" asks the agents for
 const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
 
-type Step = "plan" | "scout" | "curate" | "wrap" | "save";
+// How many recent searches' items are hidden from a new search
+const RECENT_SEARCHES = 2;
+
+type Step = "plan" | "scout" | "curate" | "more" | "wrap" | "save";
 
 const STEPS: { key: Step; label: string }[] = [
   { key: "plan", label: "Planning gift ideas" },
   { key: "scout", label: "Searching Canadian stores" },
   { key: "curate", label: "Reviewing and picking favourites" },
+  { key: "more", label: "Looking further for more options" },
   { key: "wrap", label: "Styling wrap ideas" },
   { key: "save", label: "Saving results" },
 ];
@@ -121,6 +126,7 @@ function PersonProfile() {
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
   // Last-minute mode: null = automatic (on when the need-by date is close), or the user's choice
   const [lastMinuteChoice, setLastMinuteChoice] = useState<boolean | null>(null);
+  const [lookingFurther, setLookingFurther] = useState(false); // the automatic top-up is running
   // "Now" for the spending tracker, read once so the page renders the same way each time
   const [now] = useState(() => Date.now());
 
@@ -198,10 +204,11 @@ function PersonProfile() {
   async function runSearch(requestOverride?: string) {
     if (!person) return;
     setError("");
+    setLookingFurther(false);
     const requestText = (requestOverride ?? request).trim();
 
-    // Don't repeat gifts already shown for this occasion
-    const seenProducts: Product[] = occasionSearches.flatMap((s) => [
+    // Don't repeat gifts shown in the last 2 searches for this occasion (older ones can come back)
+    const seenProducts: Product[] = occasionSearches.slice(0, RECENT_SEARCHES).flatMap((s) => [
       ...(s.picks ?? []).map((p) => p.product),
       ...(s.products ?? []),
       ...(s.bundles ?? []).flatMap((b) => b.items),
@@ -273,18 +280,58 @@ function PersonProfile() {
       let picks: Pick[] = [];
       let sets: GiftSet[] = [];
       let review = { reviewed: products.length + extras.length, passed: products.length, removedExamples: [] as { title: string; note: string }[] };
-      if (products.length + extras.length > 0) {
-        setStep("curate");
+      const reviewAndPick = async (items: Product[], cheaper: Product[]) => {
         try {
-          const curated = await postJSON("/api/curate", { person: searchPerson, plan, products, extras, bundles: [] });
+          const curated = await postJSON("/api/curate", { person: searchPerson, plan, products: items, extras: cheaper, bundles: [] });
           intro = curated.intro ?? "";
           picks = curated.picks ?? [];
           sets = curated.sets ?? [];
           if (curated.stats) review = curated.stats;
           // Only keep products that passed the review (even when too few passed for top picks)
-          if (Array.isArray(curated.approved)) products = curated.approved;
+          products = Array.isArray(curated.approved) ? curated.approved : items;
         } catch {
           // If the review step fails, still save the store results
+          products = items;
+        }
+      };
+      if (products.length + extras.length > 0) {
+        setStep("curate");
+        await reviewAndPick(products, extras);
+      }
+
+      // Conditional: automatic top-up. If the results are thin (fewer than 3 top picks, fewer than 6
+      // gifts in total, or gifts from fewer than 3 stores), look further once, using the same gift
+      // ideas (no new Profiler call): every store in each category, each store's next 250 products
+      // and cheaper items on their own. Then review everything together.
+      const firstResults = new Map([...picks.map((pk) => pk.product), ...products].map((p) => [p.url, p]));
+      const firstStores = new Set([...firstResults.values()].map((p) => p.store));
+      const thinResults = picks.length < 3 || firstResults.size < 6 || firstStores.size < 3;
+      let toppedUp = false;
+      if (thinResults) {
+        setLookingFurther(true);
+        setStep("more");
+        try {
+          const firstPass = [...(scout.products ?? []), ...extras];
+          const wider = await postJSON("/api/scout", {
+            plan,
+            // Only new products: skip what the first pass already found
+            skip: { ...skip, shown: [...skip.shown, ...firstPass.map((p) => p.url)] },
+            timing,
+            lastMinute,
+            widen: true,
+            gender: person.gender,
+            ageRange: person.age_range,
+            occasion,
+            feedback: person.feedback ?? [],
+          });
+          const moreProducts: Product[] = wider.products ?? [];
+          const moreExtras: Product[] = wider.extras ?? [];
+          if (moreProducts.length + moreExtras.length > 0) {
+            toppedUp = true;
+            await reviewAndPick([...(scout.products ?? []), ...moreProducts], [...extras, ...moreExtras]);
+          }
+        } catch {
+          // The top-up is a bonus: if it fails, keep the first results
         }
       }
 
@@ -315,6 +362,7 @@ function PersonProfile() {
         feedbackFiltered: scout.stats?.feedbackFiltered ?? 0,
         unavailableFiltered: scout.stats?.unavailableFiltered ?? 0,
         skipped: scout.stats?.skipped,
+        toppedUp,
         reviewed: review.reviewed,
         passed: review.passed,
         removedExamples: review.removedExamples,
@@ -610,8 +658,8 @@ function PersonProfile() {
   ]);
   const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
   const currentWrap = isAllSaved ? 0 : wrapFor(person, occasion);
-  // The wrap step only shows when wrapping is on
-  const steps = STEPS.filter((s) => s.key !== "wrap" || currentWrap > 0);
+  // The wrap step only shows when wrapping is on, and "looking further" only when the top-up runs
+  const steps = STEPS.filter((s) => (s.key !== "wrap" || currentWrap > 0) && (s.key !== "more" || lookingFurther));
   const stepIndex = step ? steps.findIndex((s) => s.key === step) : -1;
   const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
   const autoLastMinute = currentTiming?.urgency === "rush" || currentTiming?.urgency === "late";
@@ -724,6 +772,19 @@ function PersonProfile() {
                     </span>
                   ))}
                 </div>
+                {interestTip(interestList) && (
+                  <p className="mt-2 flex items-start gap-1.5 text-muted">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true">
+                      <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" />
+                    </svg>
+                    <span>
+                      {interestTip(interestList)}{" "}
+                      <button onClick={openEdit} className="font-medium text-brand hover:underline">
+                        Edit
+                      </button>
+                    </span>
+                  </p>
+                )}
               </div>
               <div>
                 <p className="font-medium text-muted">Dislikes</p>

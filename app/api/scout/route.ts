@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Store } from "@/lib/stores";
-import { DIGITAL_WORDS, hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
+import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules } from "@/lib/feedback";
 
 export const maxDuration = 60;
 
-const STORES_PER_IDEA = 6;
-const MAX_TOTAL_STORES = 18;
-const PRODUCTS_PER_IDEA = 4;
+// Normal search vs. the automatic top-up ("widen"), which runs only when too few gifts pass review
+// perStore: the most products any one store can have in a search's results (keeps them varied)
+const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
+const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
 const MAX_TAVILY_SEARCHES = 3; // keeps credit use low
-const SOLO_MIN_SHARE = 0.3; // items under 30% of the budget only show up in pairs
+const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
 const MAX_PAIRS = 3;
 
 type Idea = {
@@ -68,7 +69,9 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute } = await req.json();
+    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen } = await req.json();
+    // Conditional: the top-up pass looks wider (every store in the category, more products, cheaper items alone)
+    const cfg = widen ? WIDE : NORMAL;
 
     // Don't-repeat memory: skip what they've already received, what was shown in earlier searches
     // for this occasion, and what the user hid. Each skip is counted so the results can say so.
@@ -146,14 +149,22 @@ export async function POST(req: Request) {
     const ideaStores: Store[][] = ideas.map((i) =>
       interleave(
         i.storeCategories.map((c) => SHOPIFY_STORES.filter((s) => s.category === c && fitsGender(s)))
-      ).slice(0, STORES_PER_IDEA)
+      ).slice(0, cfg.storesPerIdea)
     );
-    const uniqueStores = [...new Map(ideaStores.flat().map((s) => [s.domain, s])).values()].slice(0, MAX_TOTAL_STORES);
-    const catalog = await loadStores(uniqueStores);
+    const uniqueStores = [...new Map(ideaStores.flat().map((s) => [s.domain, s])).values()].slice(0, cfg.maxStores);
+    // The top-up asks for both pages at once; a normal search starts with page 1 only
+    const [catalog, widePage2] = await Promise.all([
+      loadStores(uniqueStores),
+      widen ? loadStores(uniqueStores, 2, PAGE_2_TIMEOUT_MS) : Promise.resolve(new Map()),
+    ]);
+    for (const [domain, items] of widePage2) catalog.set(domain, [...(catalog.get(domain) ?? []), ...items]);
+    const allowed = new Set(uniqueStores.map((s) => s.domain));
 
-    // Search each idea separately
-    const perIdea: Product[][] = ideas.map((idea, k) => {
+    // Search one idea across its stores, best matches first, at most 2 per store
+    const searchIdea = (k: number): Product[] => {
+      const idea = ideas[k];
       const found = ideaStores[k]
+        .filter((s) => allowed.has(s.domain))
         .flatMap((s) =>
           matchStore(
             s,
@@ -168,35 +179,50 @@ export async function POST(req: Request) {
         )
         .filter(notExcluded)
         .sort((a, b) => b.score - a.score);
-
       const perStore: Record<string, number> = {};
       const picked: Product[] = [];
       for (const p of found) {
-        if ((perStore[p.store] ?? 0) >= 2) continue; // max 2 per store per idea
+        if ((perStore[p.store] ?? 0) >= 2) continue;
         perStore[p.store] = (perStore[p.store] ?? 0) + 1;
         picked.push(p);
-        if (picked.length >= PRODUCTS_PER_IDEA) break;
+        if (picked.length >= cfg.perIdea) break;
       }
       return picked;
-    });
+    };
+    const perIdea: Product[][] = ideas.map((_, k) => searchIdea(k));
 
-    // Conditional: if an idea found fewer than 2 products (or it's electronics),
-    // search the big retailers for that idea with Tavily
+    // Conditional: ideas that found fewer than 2 products ("thin") get two extra chances, run at the
+    // same time so they add almost no waiting: the stores' next 250 products, and the big retailers.
+    const thin = new Set(ideas.map((_, k) => k).filter((k) => perIdea[k].length < 2));
+
     // In last-minute mode, digital ideas (gift cards, classes) go first: small shops can't send those
     const needsTavily = ideas
       .map((idea, k) => ({ idea, k, digital: rush && Boolean(idea.isDigital) }))
-      .filter(({ idea, k, digital }) => rush || digital || perIdea[k].length < 2 || idea.isElectronics)
+      .filter(({ idea, k, digital }) => (widen ? thin.has(k) || digital : rush || digital || thin.has(k) || idea.isElectronics))
       .sort((a, b) => Number(b.digital) - Number(a.digital))
-      .slice(0, rush ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
+      .slice(0, rush && !widen ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
 
-    await Promise.all(
-      needsTavily.map(async ({ idea, k, digital }) => {
+    // Page 2, only for stores that thin ideas use and whose page 1 was full
+    const page2Stores = widen
+      ? []
+      : [...new Map([...thin].flatMap((k) => ideaStores[k]).map((st) => [st.domain, st])).values()].filter(
+          (st) => allowed.has(st.domain) && (catalog.get(st.domain)?.length ?? 0) >= PAGE_SIZE
+        );
+
+    const tavilyExtra: Product[][] = ideas.map(() => []);
+    await Promise.all([
+      page2Stores.length > 0
+        ? loadStores(page2Stores, 2, PAGE_2_TIMEOUT_MS).then((more) => {
+            for (const [domain, items] of more) catalog.set(domain, [...(catalog.get(domain) ?? []), ...items]);
+          })
+        : Promise.resolve(),
+      ...needsTavily.map(async ({ idea, k, digital }) => {
         const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
         const query = digital ? idea.idea : rush ? `${idea.idea} in store pickup` : idea.idea;
         // Conditional: big-retailer results are only kept if they're still for sale
         const found = await searchTavily(query, domains, 5);
         unavailableFiltered += found.unavailable;
-        const extra = found.products
+        tavilyExtra[k] = found.products
           .filter(
             (p) =>
               notExcluded(p) &&
@@ -222,15 +248,24 @@ export async function POST(req: Request) {
                   : undefined;
             return { ...p, idea: idea.idea, audience: audienceLabel(a), ...(fast ? { fast } : {}) };
           });
-        // In a rush, put big-retailer results first
-        if (rush) perIdea[k].unshift(...extra);
-        else perIdea[k].push(...extra);
-      })
-    );
+      }),
+    ]);
 
-    // Combine so every idea is represented, with no duplicates
+    // Thin ideas are searched again now that their stores' page 2 is in
+    if (page2Stores.length > 0) for (const k of thin) perIdea[k] = searchIdea(k);
+    // In a rush, big-retailer results go first
+    for (let k = 0; k < ideas.length; k++) {
+      if (rush) perIdea[k].unshift(...tavilyExtra[k]);
+      else perIdea[k].push(...tavilyExtra[k]);
+    }
+
+    // Combine so every idea is represented, with no duplicates, and no store taking over the results
     const seen = new Set<string>();
-    const combined = interleave(perIdea);
+    const fromStore: Record<string, number> = {};
+    const combined = interleave(perIdea).filter((p) => {
+      fromStore[p.store] = (fromStore[p.store] ?? 0) + 1;
+      return fromStore[p.store] <= cfg.perStore;
+    });
     const all = combined
       .filter((p) => {
         if (!skipSameKind(p)) return true;
@@ -252,9 +287,9 @@ export async function POST(req: Request) {
       );
 
     const bundles = makeBundles(all.filter((p) => p.source === "shopify"), budgetMax);
-    const singles = all.filter((p) => p.price === null || p.price >= budgetMax * SOLO_MIN_SHARE);
+    const singles = all.filter((p) => p.price === null || p.price >= budgetMax * cfg.soloShare);
     // Cheaper items aren't shown alone, but the Curator can use them in themed gift sets
-    const extras = all.filter((p) => p.price !== null && p.price < budgetMax * SOLO_MIN_SHARE);
+    const extras = all.filter((p) => p.price !== null && p.price < budgetMax * cfg.soloShare);
 
     return NextResponse.json({
       products: singles,
@@ -263,6 +298,7 @@ export async function POST(req: Request) {
       usedTavily: needsTavily.length > 0,
       stats: {
         storesSearched: uniqueStores.length,
+        extraPages: widen ? uniqueStores.length : page2Stores.length,
         productsFound: all.length,
         usedBigRetailers: needsTavily.length > 0,
         rush,
