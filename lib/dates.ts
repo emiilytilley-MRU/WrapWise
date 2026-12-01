@@ -1,6 +1,6 @@
 // Occasion dates, need-by dates and how much time is left
 
-export type OccasionSetting = { date?: string; leadDays?: number; yearly?: boolean };
+export type OccasionSetting = { date?: string; leadDays?: number; yearly?: boolean; wrap?: number };
 export type OccasionSettings = Record<string, OccasionSetting>;
 
 // Occasions that come back every year on a date the user enters

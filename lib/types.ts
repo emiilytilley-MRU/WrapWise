@@ -9,7 +9,8 @@ export type Person = {
   age_range: string | null;
   gender: string | null;
   occasion_budgets: Record<string, number> | null;
-  occasion_settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean }> | null;
+  // wrap: the wrapping allowance in $ when "Include wrapping" is on for that occasion
+  occasion_settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean; wrap?: number }> | null;
   custom_occasions: string[] | null;
   feedback: Feedback[] | null;
   created_at?: string;
@@ -100,7 +101,20 @@ export type GiftSearch = {
   stats: SearchStats | null;
   products: Product[];
   bundles: Bundle[];
+  wrap_allowance?: number | null; // set when the search was run with wrapping on
+  wraps?: WrapIdea[] | null; // Wrap Stylist ideas, one per top pick (saved so they never re-run)
   created_at: string;
+};
+
+// One wrap idea from the Wrap Stylist agent (prices are estimates in CAD)
+export type WrapIdea = {
+  url: string; // the top pick it's for
+  title: string;
+  style: string;
+  supplies: { item: string; price: number }[];
+  steps: string[];
+  minutes: number;
+  total: number;
 };
 
 export type KeptGift = {

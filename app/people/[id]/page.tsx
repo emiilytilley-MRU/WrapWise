@@ -19,8 +19,9 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
   normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
 };
 import { isLike } from "@/lib/types";
-import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats } from "@/lib/types";
+import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats, WrapIdea } from "@/lib/types";
 import AgentPanel from "@/components/AgentPanel";
+import { WrapIdeas, WrappingSettings, budgetSplit } from "@/components/Wrapping";
 import ShareButton from "@/components/ShareButton";
 import ShareDialog from "@/components/ShareDialog";
 
@@ -42,14 +43,20 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 // What "Refresh with my feedback" asks the agents for
 const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
 
-type Step = "plan" | "scout" | "curate" | "save";
+type Step = "plan" | "scout" | "curate" | "wrap" | "save";
 
 const STEPS: { key: Step; label: string }[] = [
   { key: "plan", label: "Planning gift ideas" },
   { key: "scout", label: "Searching Canadian stores" },
   { key: "curate", label: "Reviewing and picking favourites" },
+  { key: "wrap", label: "Styling wrap ideas" },
   { key: "save", label: "Saving results" },
 ];
+
+// The wrapping allowance for an occasion ($), or 0 when wrapping is off
+function wrapFor(person: Person, occasion: string): number {
+  return person.occasion_settings?.[occasion]?.wrap ?? 0;
+}
 
 async function postJSON(url: string, body: unknown) {
   const res = await fetch(url, {
@@ -216,9 +223,22 @@ function PersonProfile() {
     const t = timingFor(occasion, person.occasion_settings);
     const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
     const lastMinute = lastMinuteChoice ?? (t?.urgency === "rush" || t?.urgency === "late");
+    // Conditional: with wrapping on, the gift budget is the budget minus the wrap allowance,
+    // so the gift plus wrapping never goes over the budget
+    const fullBudget = budgetFor(person, occasion);
+    const wrapAllowance = wrapFor(person, occasion);
+    if (wrapAllowance > 0 && (fullBudget === null || fullBudget - wrapAllowance < 5)) {
+      setError(
+        fullBudget === null
+          ? "Set a budget for this occasion to include wrapping, or turn wrapping off."
+          : "The wrap allowance leaves too little for the gift. Pick a smaller allowance or raise the budget."
+      );
+      return;
+    }
+    const giftBudget = wrapAllowance > 0 && fullBudget !== null ? fullBudget - wrapAllowance : fullBudget;
     const searchPerson = {
       ...person,
-      budget: budgetFor(person, occasion),
+      budget: giftBudget,
       occasion,
       request: requestText,
       timing,
@@ -266,6 +286,23 @@ function PersonProfile() {
         }
       }
 
+      // Agent 5: Wrap Stylist (only when wrapping is on). If it fails, the gifts are still saved.
+      let wraps: WrapIdea[] = [];
+      if (wrapAllowance > 0 && picks.length > 0) {
+        setStep("wrap");
+        try {
+          const styled = await postJSON("/api/wrap", {
+            person: searchPerson,
+            picks: picks.map((pk) => pk.product),
+            allowance: wrapAllowance,
+            lastMinute,
+          });
+          wraps = styled.wraps ?? [];
+        } catch {
+          wraps = [];
+        }
+      }
+
       const stats: SearchStats = {
         ideas: (plan.ideas ?? []).map((i) => i.idea),
         storesSearched: scout.stats?.storesSearched ?? 0,
@@ -296,6 +333,8 @@ function PersonProfile() {
           products,
           bundles: [],
           stats,
+          // Only sent with wrapping on, so searches without wrapping work even before the new columns exist
+          ...(wrapAllowance > 0 ? { wrap_allowance: wrapAllowance, wraps } : {}),
         })
         .select()
         .single();
@@ -318,6 +357,25 @@ function PersonProfile() {
   }
 
   // Save a budget for just this occasion, right from the search box
+  // Turn wrapping on/off for this occasion (0 = off), saved on the person
+  async function saveWrap(amount: number) {
+    if (!person) return;
+    const settings = { ...(person.occasion_settings ?? {}) };
+    const { wrap: _oldWrap, ...rest } = settings[occasion] ?? {};
+    void _oldWrap;
+    const entry = amount > 0 ? { ...rest, wrap: amount } : rest;
+    const next = Object.fromEntries(Object.entries(settings).filter(([o]) => o !== occasion));
+    if (Object.keys(entry).length > 0) next[occasion] = entry;
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ occasion_settings: next })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) setError(updateError.message);
+    else setPerson(data);
+  }
+
   async function saveOccasionBudget() {
     if (!person || budgetDraft === null) return;
     const amount = Number(budgetDraft);
@@ -518,7 +576,10 @@ function PersonProfile() {
     ...(active?.sets ?? []).flatMap((set) => set.items.map((p) => p.url)),
   ]);
   const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
-  const stepIndex = step ? STEPS.findIndex((s) => s.key === step) : -1;
+  const currentWrap = isAllSaved ? 0 : wrapFor(person, occasion);
+  // The wrap step only shows when wrapping is on
+  const steps = STEPS.filter((s) => s.key !== "wrap" || currentWrap > 0);
+  const stepIndex = step ? steps.findIndex((s) => s.key === step) : -1;
   const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
   const autoLastMinute = currentTiming?.urgency === "rush" || currentTiming?.urgency === "late";
   const lastMinuteOn = lastMinuteChoice ?? autoLastMinute;
@@ -775,7 +836,9 @@ function PersonProfile() {
                   </h2>
                   {budgetDraft === null ? (
                     <p className="text-meta text-muted">
-                      Budget: {currentBudget !== null ? `up to $${currentBudget}` : "not set"}
+                      {currentBudget !== null && currentWrap > 0 && currentBudget - currentWrap >= 5
+                        ? budgetSplit(currentBudget, currentWrap)
+                        : `Budget: ${currentBudget !== null ? `up to $${currentBudget}` : "not set"}`}
                       <button
                         onClick={() => setBudgetDraft(String(person.occasion_budgets?.[occasion] ?? currentBudget ?? ""))}
                         className="ml-2 font-medium text-brand underline-offset-2 hover:underline"
@@ -967,7 +1030,7 @@ function PersonProfile() {
                   <div className="mt-6 flex flex-col items-center gap-4 rounded-xl bg-paper py-6 sm:flex-row sm:justify-center sm:gap-10">
                     <CartLoader size={110} />
                     <ol className="space-y-1.5 text-meta">
-                      {STEPS.map((s, i) => (
+                      {steps.map((s, i) => (
                         <li key={s.key} className={i <= stepIndex ? "text-ink" : "text-muted/60"}>
                           <span className="mr-2 inline-block w-4 text-accent">
                             {i < stepIndex ? "✓" : i === stepIndex ? "•" : ""}
@@ -981,6 +1044,13 @@ function PersonProfile() {
                 )}
 
                 {error && <p className="mt-4 text-meta text-red-600">{error}</p>}
+
+                <WrappingSettings
+                  allowance={currentWrap}
+                  budget={currentBudget}
+                  disabled={step !== null}
+                  onChange={saveWrap}
+                />
               </section>
 
               {!active && !step && (
@@ -1075,7 +1145,7 @@ function PersonProfile() {
                           budget. Good when no single item feels like enough.
                         </InfoTip>
                       </h3>
-                      <p className="mt-1 text-muted">Gifts that go together, each under ${currentBudget ?? active.plan?.budgetMax} total.</p>
+                      <p className="mt-1 text-muted">Gifts that go together, each under ${active.plan?.budgetMax ?? currentBudget} total.</p>
                       <div className="mt-4 space-y-6">
                         {visibleSets.map((set, i) => (
                           <div key={`${set.theme}-${i}`} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
@@ -1141,6 +1211,14 @@ function PersonProfile() {
                   {visiblePicks.length === 0 && moreIdeas.length === 0 && (
                     <p className="text-muted">No strong matches this time. Try adding more interests or a different request.</p>
                   )}
+
+                  {/* Wrap ideas: a small extra, collapsed at the very bottom */}
+                  {active.wraps && active.wrap_allowance ? (
+                    <WrapIdeas
+                      wraps={active.wraps.filter((w) => !hiddenUrls.has(w.url))}
+                      allowance={active.wrap_allowance}
+                    />
+                  ) : null}
                 </>
               )}
             </div>

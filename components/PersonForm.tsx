@@ -20,6 +20,7 @@ export type PersonValues = {
   occasion_dates: Record<string, string>;
   occasion_lead: Record<string, string>;
   occasion_yearly: Record<string, boolean>;
+  occasion_wrap: Record<string, number>; // set from the profile page, kept as-is here
   custom_occasions: string[];
 };
 
@@ -36,7 +37,9 @@ export function valuesFromPerson(p: Person): PersonValues {
   const dates: Record<string, string> = {};
   const lead: Record<string, string> = {};
   const yearly: Record<string, boolean> = {};
+  const wrap: Record<string, number> = {};
   for (const [k, v] of Object.entries(p.occasion_settings ?? {})) {
+    if (v.wrap) wrap[k] = v.wrap;
     if (v.date) dates[k] = v.date;
     if (v.leadDays !== undefined) lead[k] = String(v.leadDays);
     if (v.yearly) yearly[k] = true;
@@ -54,6 +57,7 @@ export function valuesFromPerson(p: Person): PersonValues {
     occasion_dates: dates,
     occasion_lead: lead,
     occasion_yearly: yearly,
+    occasion_wrap: wrap,
     custom_occasions: p.custom_occasions ?? [],
   };
 }
@@ -66,11 +70,12 @@ export function toPersonRow(v: PersonValues) {
     const amount = v.occasion_budgets[o];
     if (amount && Number(amount) > 0) occasionBudgets[o] = Number(amount);
   }
-  const settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean }> = {};
+  const settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean; wrap?: number }> = {};
   for (const o of all) {
     const date = !isHoliday(o) ? v.occasion_dates[o] : undefined;
     const lead = v.occasion_lead[o];
-    const entry: { date?: string; leadDays?: number; yearly?: boolean } = {};
+    const entry: { date?: string; leadDays?: number; yearly?: boolean; wrap?: number } = {};
+    if (v.occasion_wrap?.[o]) entry.wrap = v.occasion_wrap[o];
     if (date) entry.date = date;
     if (lead && Number(lead) > 0) entry.leadDays = Math.round(Number(lead));
     if (v.custom_occasions.includes(o) && v.occasion_yearly[o]) entry.yearly = true;
@@ -104,6 +109,7 @@ const EMPTY: PersonValues = {
   occasion_dates: {},
   occasion_lead: {},
   occasion_yearly: {},
+  occasion_wrap: {},
   custom_occasions: [],
 };
 
