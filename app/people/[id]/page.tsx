@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import GiftCard, { GiftIcon } from "@/components/GiftCard";
 import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/components/PersonForm";
-import { allOccasions } from "@/lib/occasions";
+import { allOccasions, relationshipLabel } from "@/lib/occasions";
 import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
 import InfoTip from "@/components/InfoTip";
@@ -133,7 +133,11 @@ function PersonProfile() {
         return;
       }
       setPerson(personRes.data);
-      const list = allOccasions(personRes.data.relationship, personRes.data.custom_occasions);
+      const list = allOccasions(
+        personRes.data.relationship,
+        personRes.data.custom_occasions,
+        personRes.data.relationship_detail
+      );
       const fromLink = searchParams.get("occasion");
       setOccasion(fromLink && list.includes(fromLink) ? fromLink : list[0]);
       setSearches(searchRes.data ?? []);
@@ -172,7 +176,7 @@ function PersonProfile() {
     setPerson(data);
     setEditing(false);
     // If the relationship changed, the occasion list may have changed too
-    const list = allOccasions(data.relationship, data.custom_occasions);
+    const list = allOccasions(data.relationship, data.custom_occasions, data.relationship_detail);
     if (occasion !== ALL_SAVED && !list.includes(occasion)) switchOccasion(list[0]);
   }
 
@@ -488,7 +492,7 @@ function PersonProfile() {
   }
 
   const firstName = person.name.split(" ")[0];
-  const occasions = allOccasions(person.relationship, person.custom_occasions);
+  const occasions = allOccasions(person.relationship, person.custom_occasions, person.relationship_detail);
   const interestList = splitList(person.interests);
   const dislikeList = splitList(person.dislikes);
   const isAllSaved = occasion === ALL_SAVED;
@@ -564,7 +568,7 @@ function PersonProfile() {
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="font-display text-title">{person.name}</h1>
                 <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
-                  {person.relationship}
+                  {relationshipLabel(person.relationship, person.relationship_detail)}
                 </span>
                 {person.gender && (
                   <span className="rounded-full border border-line px-3 py-1 text-meta text-muted">{person.gender}</span>

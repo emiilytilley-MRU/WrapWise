@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
 import type { Product } from "@/lib/shopify";
+import { detailHint, relationshipLabel } from "@/lib/occasions";
 
 export const maxDuration = 60;
 
@@ -77,7 +78,9 @@ export async function POST(req: Request) {
             .join("; ")}`
         : "");
     const about = `Name: ${person.name}
-Relationship: ${person.relationship}
+Relationship: ${relationshipLabel(String(person.relationship ?? ""), person.relationship_detail as string | null)}${
+      detailHint(person.relationship_detail as string | null) ? ` (${detailHint(person.relationship_detail as string | null)})` : ""
+    }
 Age range: ${person.age_range ?? "not given"}
 Gender: ${person.gender ?? "not given"}
 Occasion: ${person.occasion}

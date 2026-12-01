@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
 import { CATEGORY_KEYS } from "@/lib/stores";
+import { detailHint, relationshipLabel } from "@/lib/occasions";
 
 type Idea = {
   interest: string;
@@ -44,6 +45,10 @@ export async function POST(req: Request) {
       rules = "They're a friend, so fun, casual gifts that match their interests fit well.";
     }
 
+    // Conditional: the specific relationship (Mom, Manager...) fine-tunes the direction
+    const hint = detailHint(person.relationship_detail);
+    if (hint) rules = `${rules} ${hint}`;
+
     // Conditional: gender decides which products are even possible (never women's items for a man)
     let genderRule = "";
     if (person.gender === "Man") {
@@ -60,7 +65,7 @@ export async function POST(req: Request) {
 Plan specific gift ideas for this person.
 
 Name: ${person.name}
-Relationship: ${person.relationship}
+Relationship: ${relationshipLabel(person.relationship, person.relationship_detail)}
 Age range: ${person.age_range ?? "not given"}
 Gender: ${person.gender ?? "not given"}
 Occasion: ${person.occasion}

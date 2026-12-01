@@ -2,6 +2,7 @@ export type Person = {
   id: string;
   name: string;
   relationship: string;
+  relationship_detail?: string | null; // e.g. "Brother" (optional, added later)
   budget: number | null;
   interests: string | null;
   dislikes: string | null;

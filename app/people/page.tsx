@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import PersonForm, { toPersonRow, type PersonValues } from "@/components/PersonForm";
 import type { Person } from "@/lib/types";
-import { allOccasions } from "@/lib/occasions";
+import { allOccasions, relationshipLabel } from "@/lib/occasions";
 import { formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
 
@@ -17,7 +17,7 @@ type Upcoming = { person: Person; occasion: string; timing: Timing };
 function upcomingFor(people: Person[]): Upcoming[] {
   const list: Upcoming[] = [];
   for (const person of people) {
-    for (const occasion of allOccasions(person.relationship, person.custom_occasions)) {
+    for (const occasion of allOccasions(person.relationship, person.custom_occasions, person.relationship_detail)) {
       const timing = timingFor(occasion, person.occasion_settings);
       if (timing) list.push({ person, occasion, timing });
     }
@@ -170,7 +170,7 @@ export default function PeoplePage() {
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-subheading font-semibold group-hover:text-brand">{p.name}</h2>
                 <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
-                  {p.relationship}
+                  {relationshipLabel(p.relationship, p.relationship_detail)}
                 </span>
               </div>
               <p className="mt-3 text-meta text-muted">
