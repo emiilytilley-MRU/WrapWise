@@ -90,19 +90,27 @@ export function matchScore(searchTerms: string[], title: string, extra: string):
 // Products need at least this score: one solid title match, not a single stray word
 export const MIN_MATCH_SCORE = 2;
 
-// Download each store's product list once per search
-export async function loadStores(stores: Store[]): Promise<Map<string, ShopifyProduct[]>> {
+// Download each store's product list once per search.
+// page 2 is the store's next 250 products (only worth asking for when page 1 was full).
+// A slow or broken store never breaks or stalls the search: it just counts as empty.
+export const PAGE_SIZE = 250;
+
+export async function loadStores(
+  stores: Store[],
+  page = 1,
+  timeoutMs = 6000
+): Promise<Map<string, ShopifyProduct[]>> {
   const results = await Promise.all(
     stores.map(async (store) => {
       try {
-        const res = await fetch(`https://${store.domain}/products.json?limit=250`, {
-          signal: AbortSignal.timeout(8000),
+        const res = await fetch(`https://${store.domain}/products.json?limit=${PAGE_SIZE}&page=${page}`, {
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (!res.ok) return [store.domain, []] as const;
         const data = await res.json();
         return [store.domain, (data.products ?? []) as ShopifyProduct[]] as const;
       } catch {
-        return [store.domain, []] as const; // a slow or broken store never breaks the search
+        return [store.domain, []] as const;
       }
     })
   );
