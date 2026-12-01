@@ -191,7 +191,14 @@ function PersonProfile() {
 
       // Agent 2: Product Scout
       setStep("scout");
-      const scout = await postJSON("/api/scout", { plan, excludeUrls, timing, gender: person.gender });
+      const scout = await postJSON("/api/scout", {
+        plan,
+        excludeUrls,
+        timing,
+        gender: person.gender,
+        ageRange: person.age_range,
+        occasion,
+      });
       let products: Product[] = scout.products ?? [];
       const extras: Product[] = scout.extras ?? [];
 
@@ -208,7 +215,8 @@ function PersonProfile() {
           picks = curated.picks ?? [];
           sets = curated.sets ?? [];
           if (curated.stats) review = curated.stats;
-          if (!curated.fallback && Array.isArray(curated.approved)) products = curated.approved;
+          // Only keep products that passed the review (even when too few passed for top picks)
+          if (Array.isArray(curated.approved)) products = curated.approved;
         } catch {
           // If the review step fails, still save the store results
         }

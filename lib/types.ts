@@ -57,6 +57,7 @@ export type Product = {
   image: string | null;
   idea?: string;
   shipNote?: string;
+  audience?: string;
 };
 
 export type Bundle = { items: Product[]; total: number };
