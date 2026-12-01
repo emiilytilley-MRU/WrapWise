@@ -33,7 +33,9 @@ export async function POST(req: Request) {
     const list = items
       .map(
         (p, i) =>
-          `${i}. ${p.title} | ${p.store} | ${p.price !== null ? `$${p.price.toFixed(2)}` : "price unknown"} | idea: ${p.idea ?? "general"}`
+          `${i}. ${p.title} | ${p.store} | ${p.price !== null ? `$${p.price.toFixed(2)}` : "price unknown"} | made for: ${
+            p.audience ?? "not stated"
+          } | idea: ${p.idea ?? "general"}`
       )
       .join("\n");
 
@@ -59,6 +61,17 @@ Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time
         : ""
     }${feedbackText}`;
 
+    // Conditional: gender is a hard rule, not a preference
+    const gender = String(person.gender ?? "");
+    const genderRule =
+      gender === "Man"
+        ? `Hard rule: they are a man. Any product made for women (women's or ladies' clothing, dresses, skirts, bras, leggings, purses, makeup, women's jewellery, "for her" gifts, or "made for: women") gets keep: false and a score of 1. If the name doesn't say, only keep it if it's clearly something a man would use.`
+        : gender === "Woman"
+          ? `Hard rule: they are a woman. Any product made for men (men's clothing, beard care, "for him" gifts, or "made for: men") gets keep: false and a score of 1.`
+          : gender === "Non-binary"
+            ? `They are non-binary. Prefer gender-neutral products. Set keep to false for anything strongly marketed to one gender ("for her", "for him", "men's", "women's").`
+            : "";
+
     // Agent 3: Review Analyst — checks every product for fit
     const reviewPrompt = `You are the Review Analyst agent for WrapWise, a Canadian gift-finding app.
 Review each product as a gift for this person. Be strict: only great, personal gifts should pass.
@@ -68,6 +81,7 @@ ${about}
 Products:
 ${list}
 
+${genderRule}
 Score each product from 1 to 10. A high score means it is clearly connected to one of their interests and they would be excited to unwrap it.
 Judge only what the product name actually says. Don't imagine features that aren't in the name (a plain sweater is not hockey gear, even if a hockey fan could wear it).
 Clothing and shoes need the right size, so score them lower unless the person's interests are about fashion or athletic wear.
@@ -78,7 +92,8 @@ Set "keep" to false if the product:
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)
 - has a title that isn't in English
-- is clothing, shoes or accessories made for a different gender than theirs (when their gender is given)
+- is made for a different gender than theirs (check "made for" and the name), or is a kids' product when they're an adult
+- doesn't suit their age range
 - is basically a duplicate of a better item in the list
 
 Reply with JSON only, in this exact shape:
@@ -87,9 +102,11 @@ Reply with JSON only, in this exact shape:
     const reviewed = await askGemini(reviewPrompt);
     const reviews: Review[] = Array.isArray(reviewed.reviews) ? reviewed.reviews : [];
 
+    const indexOf = (p: Product) => items.findIndex((q) => q.url === p.url);
     const scores = new Map<number, number>();
     for (const r of reviews) {
-      if (r.keep && r.score >= 6 && items[r.id]) scores.set(r.id, r.score);
+      const id = Number(r.id);
+      if (r.keep === true && Number(r.score) >= 6 && items[id]) scores.set(id, Number(r.score));
     }
 
     // Conditional: if fewer than 3 products pass the review, skip the Curator
@@ -104,11 +121,11 @@ Reply with JSON only, in this exact shape:
         pair: null,
         sets: [],
         fallback: true,
+        // Still only show products that passed the review, never the unchecked list
+        approved: (products ?? []).filter((p) => scores.has(indexOf(p))),
         stats: { reviewed: items.length, passed: scores.size, removedExamples },
       });
     }
-
-    const indexOf = (p: Product) => items.findIndex((q) => q.url === p.url);
 
     const keptIds = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)).slice(0, 16);
     const keptList = keptIds
@@ -116,7 +133,7 @@ Reply with JSON only, in this exact shape:
         (id) =>
           `${id}. ${items[id].title} | ${items[id].store} | ${
             items[id].price !== null ? `$${items[id].price!.toFixed(2)}` : "price unknown"
-          } | idea: ${items[id].idea ?? "general"}`
+          } | made for: ${items[id].audience ?? "not stated"} | idea: ${items[id].idea ?? "general"}`
       )
       .join("\n");
 
@@ -162,6 +179,7 @@ Reply with JSON only, in this exact shape:
       .map((r) => ({ title: items[r.id].title, note: String(r.note) }));
 
     const picks = (Array.isArray(curated.topPicks) ? curated.topPicks : [])
+      .map((t: { id: number; reason: string }) => ({ id: Number(t.id), reason: String(t.reason ?? "") }))
       .filter((t: { id: number }) => scores.has(t.id))
       .slice(0, 3)
       .map((t: { id: number; reason: string }) => ({ product: items[t.id], reason: t.reason }));

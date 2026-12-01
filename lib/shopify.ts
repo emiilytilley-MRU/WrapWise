@@ -1,4 +1,5 @@
 import { MIN_PRICE, SKIP_PHRASES, SKIP_WORDS, type Store } from "@/lib/stores";
+import { audienceLabel, audienceOf, type Audience } from "@/lib/audience";
 
 export type Product = {
   title: string;
@@ -10,6 +11,7 @@ export type Product = {
   score: number;
   idea?: string;
   shipNote?: string;
+  audience?: string; // who the store made it for ("women", "men", "unisex", "not stated")
 };
 
 export type ShopifyProduct = {
@@ -24,15 +26,28 @@ export type ShopifyProduct = {
 const STOP_WORDS = new Set([
   "the", "and", "for", "with", "gift", "gifts", "set", "kit", "premium", "luxury",
   "small", "large", "mini", "canada", "canadian", "her", "him", "their",
+  "men", "mens", "women", "womens", "unisex", "man", "woman",
 ]);
 
-export function keywordsFrom(phrases: string[]): string[] {
-  const words = phrases
-    .join(" ")
+function words(phrase: string): string[] {
+  return phrase
     .toLowerCase()
     .split(/[^a-zà-ÿ0-9]+/)
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
-  return [...new Set(words)];
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
+}
+
+function normalize(text: string): string {
+  return ` ${text.toLowerCase().replace(/[^a-zà-ÿ0-9]+/g, " ").trim()} `;
+}
+
+// Whole-word (or whole-phrase) match that also allows plurals:
+// "mug" matches "Mugs" and "running belt" matches "Running-Belt", but "tea" doesn't match "team"
+// and "rink" doesn't match "drink"
+export function hasWord(text: string, phrase: string): boolean {
+  const p = normalize(phrase).trim();
+  if (!p) return false;
+  const t = normalize(text);
+  return t.includes(` ${p} `) || t.includes(` ${p}s `) || t.includes(` ${p}es `);
 }
 
 export function isSkippable(title: string): boolean {
@@ -41,15 +56,27 @@ export function isSkippable(title: string): boolean {
   return SKIP_PHRASES.some((p) => t.includes(p)) || SKIP_WORDS.some((w) => words.has(w));
 }
 
-function matchScore(keywords: string[], title: string, extra: string): number {
+// How well a product matches the idea's search terms.
+// "running belt" in the title scores high; a plain "Leather Belt" barely scores, so it's dropped.
+export function matchScore(searchTerms: string[], title: string, extra: string): number {
   let score = 0;
-  for (const k of keywords) {
-    const pattern = new RegExp(`(^|[^a-z])${k}`);
-    if (pattern.test(title)) score += 2;
-    else if (pattern.test(extra)) score += 1;
+  for (const term of searchTerms) {
+    const ws = words(term);
+    if (ws.length === 0) continue;
+    if (ws.length === 1) {
+      if (hasWord(title, ws[0])) score += 3;
+      else if (hasWord(extra, ws[0])) score += 1;
+      continue;
+    }
+    if (hasWord(title, ws.join(" "))) score += 4; // the whole phrase, in order
+    else if (ws.every((w) => hasWord(`${title} ${extra}`, w))) score += 3; // every word somewhere
+    else if (hasWord(title, ws[ws.length - 1])) score += 1; // just the main noun
   }
   return score;
 }
+
+// Products need at least this score: one solid title match, not a single stray word
+export const MIN_MATCH_SCORE = 2;
 
 // Download each store's product list once per search
 export async function loadStores(stores: Store[]): Promise<Map<string, ShopifyProduct[]>> {
@@ -70,14 +97,17 @@ export async function loadStores(stores: Store[]): Promise<Map<string, ShopifyPr
   return new Map(results.map(([domain, items]) => [domain, [...items]]));
 }
 
-// Find products in one store that match one gift idea
+// Find products in one store that match one gift idea.
+// `fits` decides if a product suits the person (gender, age); rejected products are counted.
 export function matchStore(
   store: Store,
   items: ShopifyProduct[],
-  keywords: string[],
+  searchTerms: string[],
   budgetMax: number,
   idea: string,
-  mustInclude: string[] = []
+  mustInclude: string[] = [],
+  fits: (a: Audience) => boolean = () => true,
+  onRejected: () => void = () => {}
 ): Product[] {
   const results: Product[] = [];
   for (const p of items) {
@@ -91,25 +121,32 @@ export function matchStore(
     if (!(price >= MIN_PRICE) || price > budgetMax) continue; // skips $0, under $5 and over budget
 
     const tags = Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? "";
+    const title = p.title.toLowerCase();
+    const extra = `${tags} ${p.product_type ?? ""}`.toLowerCase();
 
     // If the idea is themed (like hockey), the product must actually mention the theme
-    if (mustInclude.length > 0) {
-      const text = `${p.title} ${tags}`.toLowerCase();
-      if (!mustInclude.some((w) => text.includes(w))) continue;
-    }
+    if (mustInclude.length > 0 && !mustInclude.some((w) => hasWord(`${title} ${extra}`, w))) continue;
 
-    const score = matchScore(keywords, p.title.toLowerCase(), `${tags} ${p.product_type ?? ""}`.toLowerCase());
-    if (score === 0) continue;
+    const score = matchScore(searchTerms, title, extra);
+    if (score < MIN_MATCH_SCORE) continue;
+
+    const url = `https://${store.domain}/products/${p.handle}`;
+    const audience = audienceOf({ title: p.title, productType: p.product_type, tags, url });
+    if (!fits(audience)) {
+      onRejected();
+      continue;
+    }
 
     results.push({
       title: p.title,
       store: store.name,
       price,
-      url: `https://${store.domain}/products/${p.handle}`,
+      url,
       image: p.images[0].src,
       source: "shopify",
       score,
       idea,
+      audience: audienceLabel(audience),
     });
   }
   return results;

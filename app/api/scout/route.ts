@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, type Store } from "@/lib/stores";
-import { keywordsFrom, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
+import { hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
+import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 
 export const maxDuration = 60;
@@ -65,14 +66,14 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, timing, gender } = await req.json();
+    const { plan, excludeUrls, timing, gender, ageRange, occasion } = await req.json();
 
-    // Conditional: skip products labelled for a different gender
-    const wrongGender = (title: string) => {
-      const t = title.toLowerCase();
-      if (gender === "Man") return /\b(women'?s?|woman|ladies|lady|girls?'?s?)\b/.test(t);
-      if (gender === "Woman") return /(^|[^o])\b(men'?s?|man's|boys?'?s?)\b/.test(t) && !/\bwomen/.test(t);
-      return false;
+    // Conditional: skip products made for a different gender or age group.
+    // Checks the title, the store's tags and product type, and the link, not just the title.
+    let genderFiltered = 0;
+    const fits = (a: Audience) => wrongAudience(a, { gender, ageRange, occasion }) === null;
+    const countRejected = () => {
+      genderFiltered++;
     };
     // Conditional: when time is short, lean on big retailers with in-store pickup
     const rush = timing?.urgency === "rush" || timing?.urgency === "late";
@@ -114,10 +115,18 @@ export async function POST(req: Request) {
 
     // Search each idea separately
     const perIdea: Product[][] = ideas.map((idea, k) => {
-      const keywords = keywordsFrom(idea.searchTerms);
       const found = ideaStores[k]
         .flatMap((s) =>
-          matchStore(s, catalog.get(s.domain) ?? [], keywords, budgetMax, idea.idea, idea.mustInclude ?? [])
+          matchStore(
+            s,
+            catalog.get(s.domain) ?? [],
+            idea.searchTerms,
+            budgetMax,
+            idea.idea,
+            idea.mustInclude ?? [],
+            fits,
+            countRejected
+          )
         )
         .filter((p) => !exclude.has(p.url))
         .sort((a, b) => b.score - a.score);
@@ -150,11 +159,17 @@ export async function POST(req: Request) {
               !exclude.has(p.url) &&
               !isSkippable(p.title) &&
               ((idea.mustInclude ?? []).length === 0 ||
-                (idea.mustInclude ?? []).some((w) => `${p.title} ${p.url}`.toLowerCase().includes(w))) &&
+                (idea.mustInclude ?? []).some((w) => hasWord(`${p.title} ${p.url}`, w))) &&
               (p.price === null || (p.price >= MIN_PRICE && p.price <= budgetMax))
           )
+          .map((p) => ({ p, a: audienceOf({ title: p.title, url: p.url }) }))
+          .filter(({ a }) => {
+            if (fits(a)) return true;
+            countRejected();
+            return false;
+          })
           .slice(0, 3)
-          .map((p) => ({ ...p, idea: idea.idea }));
+          .map(({ p, a }) => ({ ...p, idea: idea.idea, audience: audienceLabel(a) }));
         // In a rush, put big-retailer results first
         if (rush) perIdea[k].unshift(...extra);
         else perIdea[k].push(...extra);
@@ -164,9 +179,7 @@ export async function POST(req: Request) {
     // Combine so every idea is represented, with no duplicates
     const seen = new Set<string>();
     const combined = interleave(perIdea);
-    const genderFiltered = combined.filter((p) => wrongGender(p.title)).length;
     const all = combined
-      .filter((p) => !wrongGender(p.title))
       .filter((p) => {
         if (seen.has(p.url)) return false;
         seen.add(p.url);

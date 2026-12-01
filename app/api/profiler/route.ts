@@ -40,6 +40,18 @@ export async function POST(req: Request) {
       rules = "They're a friend, so fun, casual gifts that match their interests fit well.";
     }
 
+    // Conditional: gender decides which products are even possible (never women's items for a man)
+    let genderRule = "";
+    if (person.gender === "Man") {
+      genderRule = `- He is a man. Every idea must be something made for or clearly suited to men. Never suggest women's clothing, dresses, purses, makeup, nail care, women's jewellery or "for her" gifts. For clothing, shoes, jewellery, fragrance or grooming, start the idea with "men's" (for example "men's merino toque")`;
+    } else if (person.gender === "Woman") {
+      genderRule = `- She is a woman. Every idea must be something made for or clearly suited to women. Never suggest men's clothing, beard care or "for him" gifts. For clothing, shoes, jewellery, fragrance or grooming, start the idea with "women's" (for example "women's merino toque")`;
+    } else if (person.gender === "Non-binary") {
+      genderRule = `- They are non-binary. Choose gender-neutral ideas, and for clothing or accessories say "unisex" in the idea`;
+    } else {
+      genderRule = `- Their gender isn't given, so prefer gender-neutral ideas, and avoid clothing that comes in men's and women's versions`;
+    }
+
     const prompt = `You are the Profiler agent for WrapWise, a Canadian gift-finding app.
 Plan specific gift ideas for this person.
 
@@ -59,13 +71,16 @@ ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn
 
 Gift idea rules:
 - Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
-- Each idea is a specific, giftable product someone would be excited to unwrap, clearly tied to the interest. Good: "NHL team toque", "running belt for phone and keys", "lip gloss trio". Bad: "headband", "water bottle", "hockey puck", "socks"
-- Make every idea suit their age range and gender (if given). Clothing, shoes and accessories must be the right style for them
+- Every idea must come from an interest listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
+- If they have only one or two interests, give 2 or 3 different ideas for each one rather than drifting to unrelated gifts
+- Each idea is a specific, giftable product someone would be excited to unwrap, clearly tied to the interest. Good: "NHL team toque", "running belt for phone and keys", "pour-over coffee kit". Bad: "headband", "water bottle", "hockey puck", "socks"
+- Make every idea suit their age range (an adult never gets kids' products)
+${genderRule}
 - Skip any interest that doesn't fit the direction (for a coworker, skip beauty and clothing)
-- searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "lip gloss"). No brand names, no adjectives like "luxury"
+- searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 - isElectronics: true only if the idea is a tech gadget or tech accessory
-- mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (lip gloss for makeup, running belt for jogging)
+- mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
 
 Writing rules for the summary:
 - One or two friendly, natural sentences, written to the user (say "your coworker", "your friend")
