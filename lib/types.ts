@@ -106,18 +106,6 @@ export type GiftSearch = {
   created_at: string;
 };
 
-// A saved Wrapped Budget Planner plan: one total split across people for one occasion
-export type SeasonPlan = {
-  id: string;
-  occasion: string;
-  year: number;
-  total: number;
-  wrap_allowance: number; // 0 = wrapping off; otherwise counted inside each person's amount
-  people: { person_id: string; amount: number; reason?: string }[];
-  created_at: string;
-  updated_at: string;
-};
-
 // One wrap idea from the Wrap Stylist agent (prices are estimates in CAD)
 export type WrapIdea = {
   url: string; // the top pick it's for
