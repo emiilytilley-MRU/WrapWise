@@ -68,6 +68,10 @@ export async function POST(req: Request) {
     }[];
     const feedback = allFeedback.filter((f) => f.kind !== "like");
     const received = (Array.isArray(person.received) ? person.received : []).slice(0, 20).map(String);
+    const wishes: string[] = (Array.isArray(person.wishes) ? person.wishes : [])
+      .map((w: { text?: string }) => String(w?.text ?? "").trim())
+      .filter(Boolean)
+      .slice(0, 10);
     const liked = allFeedback.filter((f) => f.kind === "like");
     const feedbackText =
       (feedback.length
@@ -89,7 +93,9 @@ Relationship: ${relationshipLabel(String(person.relationship ?? ""), person.rela
 Age range: ${person.age_range ?? "not given"}
 Gender: ${person.gender ?? "not given"}
 Occasion: ${person.occasion}
-Interests: ${person.interests ?? "not given"}
+Interests: ${person.interests ?? "not given"}${
+      wishes.length ? `\nWish list (things they said they want or need; favour products that match these): ${wishes.join("; ")}` : ""
+    }
 Dislikes: ${person.dislikes ?? "none"}
 Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}` : ""}${
       lastMinute
@@ -122,11 +128,11 @@ Products:
 ${list}
 
 ${genderRule}
-Score each product from 1 to 10. A high score means it is clearly connected to one of their interests and they would be excited to unwrap it.
+Score each product from 1 to 10. A high score means it is clearly connected to one of their interests or wish list items and they would be excited to unwrap it.
 Judge only what the product name actually says. Don't imagine features that aren't in the name (a plain sweater is not hockey gear, even if a hockey fan could wear it).
 Clothing and shoes need the right size, so score them lower unless the person's interests are about fashion or athletic wear.
 Set "keep" to false if the product:
-- isn't clearly connected to one of their interests based on its name (generic basics like a plain headband, plain sweater or plain socks don't count)
+- isn't clearly connected to one of their interests or wish list items based on its name (generic basics like a plain headband, plain sweater or plain socks don't count)
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - isn't one specific product (for example a category page, a list of products, or a store page)
@@ -142,7 +148,7 @@ Reply with JSON only, in this exact shape:
 { "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words", "why": "one short line" } ] }
 
 "note": a few words on your decision (for the app's own log).
-"why": only for products you keep, one short line to the user (under ${MAX_WHY_WORDS} words) on why it suits ${person.name}. It must name their actual interests or details from above, for example "Ties together her love of pottery and morning coffee." Never write lines that fit anyone, like "a great gift for anyone". Only describe what the product name says. For products you don't keep, use "".`;
+"why": only for products you keep, one short line to the user (under ${MAX_WHY_WORDS} words) on why it suits ${person.name}. It must name their actual interests or details from above, for example "Ties together her love of pottery and morning coffee." Never write lines that fit anyone, like "a great gift for anyone". If it matches their wish list, say so (for example "They mentioned wanting a lavender candle."). Only describe what the product name says. For products you don't keep, use "".`;
 
     const reviewSchema = s.obj({
       reviews: s.list(s.obj({ id: s.int(), score: s.int(), keep: s.bool(), note: s.str(), why: s.str() })),
@@ -211,6 +217,7 @@ ${keptList}
 
 Top picks rules:
 - Pick the 3 best products by id from the list above
+- If a product clearly matches their wish list, include it in the top picks
 - Cover different interests where you can (don't pick 3 gifts for the same interest)
 - For each, write one short, natural sentence to the user (under ${MAX_WHY_WORDS} words) about why it fits, naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it

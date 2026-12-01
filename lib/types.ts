@@ -13,8 +13,12 @@ export type Person = {
   occasion_settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean; wrap?: number }> | null;
   custom_occasions: string[] | null;
   feedback: Feedback[] | null;
+  wishes?: Wish[] | null; // things they've said they want or need (optional, added later)
   created_at?: string;
 };
+
+// Something the person mentioned wanting: general ("needs athletic wear") or specific ("Saje lavender candle")
+export type Wish = { id: string; text: string; at: string };
 
 // A gift the user marked "More like this" (like) or "Less like this" (dislike), and why.
 // Feedback saved before likes existed has no kind, and counts as a dislike.

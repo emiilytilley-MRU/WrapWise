@@ -20,6 +20,11 @@ export async function POST(req: Request) {
     const request: string = (person.request ?? "").trim();
     const avoid: string[] = Array.isArray(person.avoid) ? person.avoid.slice(0, 15) : [];
     const received: string[] = Array.isArray(person.received) ? person.received.slice(0, 20) : [];
+    // Conditional: the wish list (things they've said they want) comes first
+    const wishes: string[] = (Array.isArray(person.wishes) ? person.wishes : [])
+      .map((w: { text?: string }) => String(w?.text ?? "").trim())
+      .filter(Boolean)
+      .slice(0, 10);
     type Fb = { title: string; reason: string; kind?: string; idea?: string };
     const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as Fb[];
     const feedback = allFeedback.filter((f) => f.kind !== "like");
@@ -80,7 +85,9 @@ Age range: ${person.age_range ?? "not given"}
 Gender: ${person.gender ?? "not given"}
 Occasion: ${person.occasion}
 Budget: up to $${budgetMax} CAD
-Interests: ${person.interests ?? "not given"}
+Interests: ${person.interests ?? "not given"}${
+      wishes.length ? `\nWish list (things they said they want or need, TOP PRIORITY): ${wishes.join("; ")}` : ""
+    }
 Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
 ${timeRule}
@@ -91,8 +98,13 @@ ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn
 ${liked.length ? `Gifts the user said "More like this" to (plan ideas in the same spirit: similar kind, style or interest, but not the same item): ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}` : ""}
 
 Gift idea rules:
-- Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
-- Every idea must come from an interest listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
+${
+  wishes.length
+    ? `- Start with the wish list: 1 idea for each wish (up to 3 wishes), within the budget. If a wish names a specific product or brand (like "Saje lavender candle"), the idea is that product, with the brand in the idea text: put its product words in searchTerms and its most distinctive product word (like "lavender"), not the brand name, in mustInclude. If a wish is general (like "needs athletic wear"), plan one specific product that meets it and suits their interests. For wish ideas, set "interest" to the wish's exact wording
+`
+    : ""
+}- Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
+- Every idea must come from an interest or wish listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
 - If they have only one or two interests, give 2 or 3 different ideas for each one rather than drifting to unrelated gifts
 - Each idea is a specific, giftable product someone would be excited to unwrap, clearly tied to the interest. Good: "NHL team toque", "running belt for phone and keys", "pour-over coffee kit". Bad: "headband", "water bottle", "hockey puck", "socks"
 - Make every idea suit their age range (an adult never gets kids' products)

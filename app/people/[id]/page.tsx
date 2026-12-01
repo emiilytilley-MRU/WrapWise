@@ -20,7 +20,7 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
   normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
 };
 import { isLike } from "@/lib/types";
-import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats, WrapIdea } from "@/lib/types";
+import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats, Wish, WrapIdea } from "@/lib/types";
 import AgentPanel from "@/components/AgentPanel";
 import { WrapIdeas, WrappingSettings, budgetSplit } from "@/components/Wrapping";
 import ShareButton from "@/components/ShareButton";
@@ -117,6 +117,7 @@ function PersonProfile() {
   const [sharing, setSharing] = useState(false);
   const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
+  const [wishDraft, setWishDraft] = useState("");
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
   // Last-minute mode: null = automatic (on when the need-by date is close), or the user's choice
   const [lastMinuteChoice, setLastMinuteChoice] = useState<boolean | null>(null);
@@ -493,6 +494,35 @@ function PersonProfile() {
     else setKept((prev) => [data, ...prev]);
   }
 
+  // Wish list: saved on the person so every future search sees it
+  async function saveWishes(wishes: Wish[]) {
+    if (!person) return;
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ wishes })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) setProfileError(updateError.message);
+    else setPerson(data);
+  }
+
+  async function addWish() {
+    const text = wishDraft.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!text || !person) return;
+    const current = person.wishes ?? [];
+    if (current.some((w) => w.text.toLowerCase() === text.toLowerCase())) {
+      setWishDraft("");
+      return;
+    }
+    setWishDraft("");
+    await saveWishes([...current, { id: crypto.randomUUID(), text, at: new Date().toISOString() }].slice(-20));
+  }
+
+  async function removeWish(id: string) {
+    await saveWishes((person?.wishes ?? []).filter((w) => w.id !== id));
+  }
+
   // Ask Gemini for related interests the person may also like
   async function getSuggestions() {
     if (!person) return;
@@ -706,6 +736,58 @@ function PersonProfile() {
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* Wish list: things they've mentioned wanting */}
+            <div className="mt-6 border-t border-line pt-5 text-meta">
+              <p className="flex items-center gap-2 font-semibold">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="h-4 w-4 text-accent" aria-hidden="true">
+                  <path d="m12 3 2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.3l-5.4 2.9 1.2-5.9L3.4 9.2l6-.7L12 3Z" />
+                </svg>
+                Wish list
+                <InfoTip label="About the wish list">
+                  Save anything {firstName} mentions wanting, even months early. It can be general (&quot;needs athletic
+                  wear&quot;) or specific (&quot;Saje lavender candle&quot;). Every gift search looks for these first.
+                </InfoTip>
+              </p>
+              {(person.wishes ?? []).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(person.wishes ?? []).map((w) => (
+                    <span key={w.id} className="inline-flex items-center gap-1 rounded-full bg-accent/10 py-1 pl-3 pr-1.5 text-ink">
+                      {w.text}
+                      <button
+                        onClick={() => removeWish(w.id)}
+                        aria-label={`Remove ${w.text}`}
+                        className="flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-white hover:text-red-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addWish();
+                }}
+                className="mt-2 flex gap-2"
+              >
+                <input
+                  value={wishDraft}
+                  onChange={(e) => setWishDraft(e.target.value)}
+                  maxLength={120}
+                  placeholder={`Add a wish, e.g. "running shoes"`}
+                  className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-1.5 outline-none focus:border-brand"
+                />
+                <button
+                  type="submit"
+                  disabled={!wishDraft.trim()}
+                  className="shrink-0 rounded-full border border-accent px-4 py-1.5 font-medium text-accent hover:bg-accent/5 disabled:opacity-50"
+                >
+                  Add
+                </button>
+              </form>
             </div>
 
             {/* Suggested interests */}
