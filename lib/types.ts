@@ -67,6 +67,7 @@ export type Product = {
   idea?: string;
   shipNote?: string;
   audience?: string;
+  why?: string; // short "Why this gift" note tied to the person's interests
 };
 
 export type Bundle = { items: Product[]; total: number };

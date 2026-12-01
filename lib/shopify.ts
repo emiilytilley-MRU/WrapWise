@@ -12,6 +12,7 @@ export type Product = {
   idea?: string;
   shipNote?: string;
   audience?: string; // who the store made it for ("women", "men", "unisex", "not stated")
+  why?: string; // short "Why this gift" note tied to the person's interests
 };
 
 export type ShopifyProduct = {

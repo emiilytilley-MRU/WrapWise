@@ -96,6 +96,8 @@ function PersonProfile() {
   const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  // "Now" for the spending tracker, read once so the page renders the same way each time
+  const [now] = useState(() => Date.now());
 
   // Load the person, their saved searches and kept gifts
   useEffect(() => {
@@ -350,6 +352,7 @@ function PersonProfile() {
       price: product.price,
       url: product.url,
       image: product.image,
+      ...(product.why ? { why: product.why } : {}),
     };
     const { data, error: keepError } = await supabase
       .from("kept_gifts")
@@ -446,7 +449,7 @@ function PersonProfile() {
   const visiblePicks = (active?.picks ?? []).filter((p) => !hiddenUrls.has(p.product.url));
   const visibleSets = (active?.sets ?? []).filter((set) => set.items.every((p) => !hiddenUrls.has(p.url)));
   const spent = occasionKept
-    .filter((k) => k.bought && k.bought_at && Date.now() - new Date(k.bought_at).getTime() < YEAR_MS)
+    .filter((k) => k.bought && k.bought_at && now - new Date(k.bought_at).getTime() < YEAR_MS)
     .reduce((sum, k) => sum + (k.product.price ?? 0), 0);
 
   // Download a calendar reminder for one week before the need-by date

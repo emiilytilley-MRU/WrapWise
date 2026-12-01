@@ -5,13 +5,27 @@ import type { Product } from "@/lib/shopify";
 export const maxDuration = 60;
 
 type Bundle = { items: Product[]; total: number };
-type Review = { id: number; score: number; keep: boolean; note?: string };
+type Review = { id: number; score: number; keep: boolean; note?: string; why?: string };
+
+const MAX_WHY_WORDS = 25;
+
+// Lines that could be said about any gift, so they don't count as a real "why"
+const GENERIC_WHY = /\b(great gift for anyone|perfect for anyone|anyone would love|great for everyone|a great gift|perfect gift|must-have)\b/i;
+
+// Keeps a "Why this gift" note short and personal, or returns "" if it isn't
+function cleanWhy(text: unknown): string {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!t || GENERIC_WHY.test(t)) return "";
+  const words = t.split(" ");
+  if (words.length <= MAX_WHY_WORDS + 3) return t;
+  return `${words.slice(0, MAX_WHY_WORDS).join(" ").replace(/[,;:]$/, "")}.`;
+}
 
 export async function POST(req: Request) {
   try {
     const { person, plan, products, bundles, extras } = (await req.json()) as {
       person: Record<string, unknown>;
-      plan: { summary: string; budgetMax: number };
+      plan: { summary: string; budgetMax: number; ideas?: { idea: string; interest: string }[] };
       products: Product[];
       bundles: Bundle[];
       extras?: Product[];
@@ -97,13 +111,31 @@ Set "keep" to false if the product:
 - is basically a duplicate of a better item in the list
 
 Reply with JSON only, in this exact shape:
-{ "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words" } ] }`;
+{ "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words", "why": "one short line" } ] }
+
+"note": a few words on your decision (for the app's own log).
+"why": only for products you keep, one short line to the user (under ${MAX_WHY_WORDS} words) on why it suits ${person.name}. It must name their actual interests or details from above, for example "Ties together her love of pottery and morning coffee." Never write lines that fit anyone, like "a great gift for anyone". Only describe what the product name says. For products you don't keep, use "".`;
 
     const reviewSchema = s.obj({
-      reviews: s.list(s.obj({ id: s.int(), score: s.int(), keep: s.bool(), note: s.str() })),
+      reviews: s.list(s.obj({ id: s.int(), score: s.int(), keep: s.bool(), note: s.str(), why: s.str() })),
     });
     const reviewed = await askGemini(reviewPrompt, reviewSchema);
     const reviews: Review[] = Array.isArray(reviewed.reviews) ? reviewed.reviews : [];
+
+    // Every kept product gets a "Why this gift" note. If the review didn't write a usable one,
+    // fall back to the interest the Profiler planned it for.
+    const interestOf = new Map((plan.ideas ?? []).map((i) => [i.idea, i.interest]));
+    const firstName = String(person.name ?? "").split(" ")[0] || "them";
+    const fallbackWhy = (p: Product) => {
+      const interest = p.idea ? interestOf.get(p.idea) : "";
+      return interest ? `Picked for ${firstName}'s interest in ${interest}.` : "";
+    };
+    for (const r of reviews) {
+      const id = Number(r.id);
+      if (!items[id]) continue;
+      items[id] = { ...items[id], why: cleanWhy(r.why) || fallbackWhy(items[id]) };
+    }
+    for (let i = 0; i < items.length; i++) if (!items[i].why) items[i] = { ...items[i], why: fallbackWhy(items[i]) };
 
     const indexOf = (p: Product) => items.findIndex((q) => q.url === p.url);
     const scores = new Map<number, number>();
@@ -125,7 +157,7 @@ Reply with JSON only, in this exact shape:
         sets: [],
         fallback: true,
         // Still only show products that passed the review, never the unchecked list
-        approved: (products ?? []).filter((p) => scores.has(indexOf(p))),
+        approved: (products ?? []).filter((p) => scores.has(indexOf(p))).map((p) => items[indexOf(p)]),
         stats: { reviewed: items.length, passed: scores.size, removedExamples },
       });
     }
@@ -152,7 +184,7 @@ ${keptList}
 Top picks rules:
 - Pick the 3 best products by id from the list above
 - Cover different interests where you can (don't pick 3 gifts for the same interest)
-- For each, write one short, natural sentence to the user about why it fits, naming the specific interest it connects to (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink.")
+- For each, write one short, natural sentence to the user (under ${MAX_WHY_WORDS} words) about why it fits, naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
 
 Gift set rules:
@@ -160,7 +192,7 @@ Gift set rules:
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
 - Don't use the same product in more than one set
-- Give each set a short theme name (2 to 4 words) and one sentence about why it suits this person
+- Give each set a short theme name (2 to 4 words) and one sentence (under ${MAX_WHY_WORDS} words) about why it suits this person, naming their actual interests
 
 Writing rules:
 - Plain, friendly language. Don't use words like "perfect", "ultimate" or "must-have"
@@ -190,7 +222,10 @@ Reply with JSON only, in this exact shape:
       .map((t: { id: number; reason: string }) => ({ id: Number(t.id), reason: String(t.reason ?? "") }))
       .filter((t: { id: number }) => scores.has(t.id))
       .slice(0, 3)
-      .map((t: { id: number; reason: string }) => ({ product: items[t.id], reason: t.reason }));
+      .map((t: { id: number; reason: string }) => ({
+        product: items[t.id],
+        reason: cleanWhy(t.reason) || items[t.id].why || "",
+      }));
 
     // Double-check every gift set: real products, known prices, within budget, no repeats
     const usedInSets = new Set<number>();
@@ -204,15 +239,15 @@ Reply with JSON only, in this exact shape:
       ids.forEach((id) => usedInSets.add(id));
       sets.push({
         theme: String(set.theme ?? "Gift set"),
-        reason: String(set.reason ?? ""),
+        reason: cleanWhy(set.reason),
         items: ids.map((id) => items[id]),
         total: Math.round(total * 100) / 100,
       });
       if (sets.length >= 3) break;
     }
 
-    // Only keep the "more ideas" that passed review
-    const approved = (products ?? []).filter((p) => scores.has(indexOf(p)));
+    // Only keep the "more ideas" that passed review (with their "Why this gift" notes)
+    const approved = (products ?? []).filter((p) => scores.has(indexOf(p))).map((p) => items[indexOf(p)]);
 
     return NextResponse.json({
       intro: curated.intro ?? "",

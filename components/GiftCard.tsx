@@ -72,7 +72,12 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep, 
         <p className="text-muted">{product.store}</p>
         <p className="font-semibold text-accent">{price}</p>
         {product.shipNote && <p className="text-meta text-muted">⏱ {product.shipNote}</p>}
-        {reason && <p className="mt-2 border-t-2 border-accent/30 pt-2 text-muted">{reason}</p>}
+        {(reason || product.why) && (
+          <p className="mt-2 border-t border-line pt-2 leading-snug">
+            <span className="block font-semibold text-accent">Why this gift</span>
+            <span className="text-muted">{reason || product.why}</span>
+          </p>
+        )}
 
         {onNotForThem && !asking && (
           <button
