@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import InfoTip from "@/components/InfoTip";
 import type { GiftSearch, KeptGift, Person, Product } from "@/lib/types";
 
 const supabase = createClient();
@@ -173,6 +174,11 @@ export default function ShareDialog({ person, occasions, kept, searches, hiddenU
           </label>
           <div className="text-meta font-medium">
             Include
+            <InfoTip label="About what to include">
+              &quot;Saved ♥ only&quot; shares just the gifts you&apos;ve saved. &quot;All gift ideas&quot; also adds the
+              latest search results, so others can pick something themselves. Untick anything you don&apos;t want to
+              share.
+            </InfoTip>
             <div className="mt-1 grid grid-cols-2 rounded-full bg-paper p-1">
               {(["saved", "all"] as const).map((v) => (
                 <button
@@ -260,6 +266,14 @@ export default function ShareDialog({ person, occasions, kept, searches, hiddenU
             >
               {copied === newLink ? "Copied" : "Copy link"}
             </button>
+            <a
+              href={newLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border border-accent bg-white px-4 py-1.5 text-meta font-medium text-accent hover:bg-accent/5"
+            >
+              Open link ↗
+            </a>
           </div>
         )}
 
@@ -280,6 +294,9 @@ export default function ShareDialog({ person, occasions, kept, searches, hiddenU
                       <button onClick={() => copy(link)} className="text-brand hover:underline">
                         {copied === link ? "Copied" : "Copy"}
                       </button>
+                      <a href={link} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                        Open ↗
+                      </a>
                       <button onClick={() => stop(s.token)} className="text-muted hover:text-red-600">
                         Stop sharing
                       </button>
