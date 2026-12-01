@@ -3,6 +3,7 @@ import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, type Store } from "@/lib/s
 import { hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
+import { feedbackRules } from "@/lib/feedback";
 
 export const maxDuration = 60;
 
@@ -66,7 +67,11 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, timing, gender, ageRange, occasion } = await req.json();
+    const { plan, excludeUrls, timing, gender, ageRange, occasion, feedback } = await req.json();
+
+    // Conditional: "Not for them" feedback becomes firm rules (no more mugs, nothing pricier, ...)
+    const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion);
+    let feedbackFiltered = 0;
 
     // Conditional: skip products made for a different gender or age group.
     // Checks the title, the store's tags and product type, and the link, not just the title.
@@ -181,6 +186,11 @@ export async function POST(req: Request) {
     const combined = interleave(perIdea);
     const all = combined
       .filter((p) => {
+        if (!skipForFeedback(p)) return true;
+        feedbackFiltered++;
+        return false;
+      })
+      .filter((p) => {
         if (seen.has(p.url)) return false;
         seen.add(p.url);
         return true;
@@ -205,6 +215,7 @@ export async function POST(req: Request) {
         usedBigRetailers: needsTavily.length > 0,
         rush,
         genderFiltered,
+        feedbackFiltered,
       },
     });
   } catch (err) {

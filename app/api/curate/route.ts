@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { askGemini } from "@/lib/gemini";
+import { askGemini, s } from "@/lib/gemini";
 import type { Product } from "@/lib/shopify";
 
 export const maxDuration = 60;
@@ -99,7 +99,10 @@ Set "keep" to false if the product:
 Reply with JSON only, in this exact shape:
 { "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words" } ] }`;
 
-    const reviewed = await askGemini(reviewPrompt);
+    const reviewSchema = s.obj({
+      reviews: s.list(s.obj({ id: s.int(), score: s.int(), keep: s.bool(), note: s.str() })),
+    });
+    const reviewed = await askGemini(reviewPrompt, reviewSchema);
     const reviews: Review[] = Array.isArray(reviewed.reviews) ? reviewed.reviews : [];
 
     const indexOf = (p: Product) => items.findIndex((q) => q.url === p.url);
@@ -171,7 +174,12 @@ Reply with JSON only, in this exact shape:
   "sets": [ { "theme": "Cozy night in", "ids": [0, 1], "reason": "one sentence" } ]
 }`;
 
-    const curated = await askGemini(curatePrompt);
+    const curateSchema = s.obj({
+      intro: s.str(),
+      topPicks: s.list(s.obj({ id: s.int(), reason: s.str() }), 3),
+      sets: s.list(s.obj({ theme: s.str(), ids: s.list(s.int(), 3), reason: s.str() }), 3),
+    });
+    const curated = await askGemini(curatePrompt, curateSchema);
 
     const removedExamples = reviews
       .filter((r) => !scores.has(r.id) && items[r.id] && r.note)

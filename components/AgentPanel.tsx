@@ -17,6 +17,7 @@ export default function AgentPanel({
     stats.usedBigRetailers ? "also checked big retailers" : "",
     stats.rush ? "rush mode: in-store pickup first" : "",
     stats.genderFiltered > 0 ? `skipped ${stats.genderFiltered} made for a different gender or age` : "",
+    stats.feedbackFiltered ? `skipped ${stats.feedbackFiltered} based on your "not for them" feedback` : "",
   ].filter(Boolean);
 
   const steps = [

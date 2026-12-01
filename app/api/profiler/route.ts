@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { askGemini } from "@/lib/gemini";
+import { askGemini, s } from "@/lib/gemini";
 import { CATEGORY_KEYS } from "@/lib/stores";
 
 type Idea = {
@@ -95,7 +95,22 @@ Reply with JSON only, in this exact shape:
   ]
 }`;
 
-    const result = await askGemini(prompt);
+    // The exact answer shape: store categories can only come from our real list
+    const schema = s.obj({
+      summary: s.str(),
+      ideas: s.list(
+        s.obj({
+          interest: s.str(),
+          idea: s.str(),
+          searchTerms: s.list(s.str(), 4),
+          storeCategories: s.list(s.oneOf(CATEGORY_KEYS), 2),
+          isElectronics: s.bool(),
+          mustInclude: s.list(s.str()),
+        }),
+        6
+      ),
+    });
+    const result = await askGemini(prompt, schema);
     const validCategories = CATEGORY_KEYS as readonly string[];
 
     const ideas: Idea[] = (Array.isArray(result.ideas) ? result.ideas : [])

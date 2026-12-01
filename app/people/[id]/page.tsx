@@ -198,6 +198,7 @@ function PersonProfile() {
         gender: person.gender,
         ageRange: person.age_range,
         occasion,
+        feedback: disliked,
       });
       let products: Product[] = scout.products ?? [];
       const extras: Product[] = scout.extras ?? [];
@@ -229,6 +230,7 @@ function PersonProfile() {
         usedBigRetailers: Boolean(scout.stats?.usedBigRetailers),
         rush: Boolean(scout.stats?.rush),
         genderFiltered: scout.stats?.genderFiltered ?? 0,
+        feedbackFiltered: scout.stats?.feedbackFiltered ?? 0,
         reviewed: review.reviewed,
         passed: review.passed,
         removedExamples: review.removedExamples,
@@ -313,6 +315,9 @@ function PersonProfile() {
       reason,
       occasion,
       at: new Date().toISOString(),
+      // Saved so future searches can skip similar products from this store or price
+      store: product.store,
+      price: product.price,
     };
     const feedback = [...(person.feedback ?? []).filter((f) => f.url !== product.url), entry].slice(-40);
     const { data, error: updateError } = await supabase
