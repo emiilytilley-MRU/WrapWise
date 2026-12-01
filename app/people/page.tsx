@@ -10,6 +10,7 @@ import type { Person } from "@/lib/types";
 import { allOccasions, relationshipLabel } from "@/lib/occasions";
 import { inDays, timingFor } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
+import EmptyState from "@/components/EmptyState";
 import ComingUp, { type Upcoming } from "@/components/ComingUp";
 
 
@@ -116,9 +117,12 @@ export default function PeoplePage() {
         {loaded && people.length > 0 && !showForm && <h2 className="mt-12 font-display text-heading">Everyone</h2>}
 
         {loaded && people.length === 0 && !showForm && (
-          <div className="mt-10 rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-            <p className="text-subheading font-semibold">No one saved yet</p>
-            <p className="mt-1 text-muted">Add someone you shop for to start finding gifts.</p>
+          <div className="mt-10">
+            <EmptyState
+              icon="people"
+              text="No people yet. Add your first person to start finding gifts."
+              action={{ label: "Add a person", onClick: () => setShowForm(true) }}
+            />
           </div>
         )}
 

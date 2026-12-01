@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import EmptyState from "@/components/EmptyState";
 import type { Person } from "@/lib/types";
 import { formatDay, inDays, type Timing } from "@/lib/dates";
 
@@ -44,14 +45,13 @@ export default function ComingUp({ upcoming, firstPersonId }: { upcoming: Upcomi
       </div>
 
       {upcoming.length === 0 ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white px-4 py-3 shadow-sm">
-          <p className="text-meta text-muted">No dates yet. Add a birthday or anniversary to see what&apos;s coming up.</p>
-          <Link
-            href={`/people/${firstPersonId}?edit=1`}
-            className="rounded-full border border-brand px-4 py-1.5 text-meta font-medium text-brand hover:bg-brand/5"
-          >
-            Add a date
-          </Link>
+        <div className="mt-3">
+          <EmptyState
+            compact
+            icon="calendar"
+            text="No dates yet. Add a birthday or anniversary to see what's coming up."
+            action={{ label: "Add a date", href: `/people/${firstPersonId}?edit=1` }}
+          />
         </div>
       ) : (
         <ul className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white shadow-sm">

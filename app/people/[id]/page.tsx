@@ -10,6 +10,7 @@ import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/
 import { allOccasions, relationshipLabel } from "@/lib/occasions";
 import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
+import EmptyState from "@/components/EmptyState";
 import InfoTip from "@/components/InfoTip";
 
 const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
@@ -538,10 +539,11 @@ function PersonProfile() {
       <>
         <AppHeader email={email} />
         <main className="mx-auto w-full max-w-6xl px-6 py-10">
-          <p className="text-subheading font-semibold">We couldn&apos;t find that person.</p>
-          <Link href="/people" className="mt-2 inline-block text-brand">
-            ← Back to My People
-          </Link>
+          <EmptyState
+            icon="people"
+            text="We couldn't find that person. They may have been deleted."
+            action={{ label: "Back to My People", href: "/people" }}
+          />
         </main>
       </>
     );
@@ -680,7 +682,11 @@ function PersonProfile() {
               <div>
                 <p className="font-medium text-muted">Interests</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {interestList.length === 0 && <span className="text-muted">None yet</span>}
+                  {interestList.length === 0 && (
+                    <button onClick={openEdit} className="font-medium text-brand hover:underline">
+                      + Add interests
+                    </button>
+                  )}
                   {interestList.map((i) => (
                     <span key={i} className="rounded-full bg-cream px-3 py-1 text-ink">
                       {i}
@@ -789,10 +795,11 @@ function PersonProfile() {
               </div>
             )}
             {kept.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-                <p className="text-subheading font-semibold">No saved gifts yet</p>
-                <p className="mt-1 text-muted">Tap ♡ on any gift in an occasion tab to save it here.</p>
-              </div>
+              <EmptyState
+                icon="heart"
+                text={`No saved gifts for ${firstName} yet. Tap ♡ on any gift to keep it here.`}
+                action={{ label: "Find gifts", onClick: () => switchOccasion(occasions[0]) }}
+              />
             )}
             {keptOccasions.map((o) => {
               const items = kept.filter((k) => k.occasion === o);
@@ -1054,10 +1061,11 @@ function PersonProfile() {
               </section>
 
               {!active && !step && (
-                <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-                  <p className="text-subheading font-semibold">No {occasion} ideas yet</p>
-                  <p className="mt-1 text-muted">Click Find gifts to get personalized picks for {firstName}.</p>
-                </div>
+                <EmptyState
+                  icon="search"
+                  text={`No ${occasion} ideas for ${firstName} yet. WrapWise will plan ideas from their interests.`}
+                  action={{ label: "Find gifts", onClick: () => runSearch(), disabled: step !== null }}
+                />
               )}
 
               {active && (
@@ -1209,7 +1217,11 @@ function PersonProfile() {
                   )}
 
                   {visiblePicks.length === 0 && moreIdeas.length === 0 && (
-                    <p className="text-muted">No strong matches this time. Try adding more interests or a different request.</p>
+                    <EmptyState
+                      icon="gift"
+                      text="No strong matches this time. More specific interests usually help."
+                      action={{ label: "Edit interests", onClick: openEdit }}
+                    />
                   )}
 
                   {/* Wrap ideas: a small extra, collapsed at the very bottom */}
@@ -1260,7 +1272,14 @@ function PersonProfile() {
                   )}
                 </div>
                 {occasionKept.length === 0 ? (
-                  <p className="mt-2 text-meta text-muted">Tap ♡ on any gift to save it here.</p>
+                  <div className="mt-3">
+                    <EmptyState
+                      compact
+                      icon="heart"
+                      text={`Nothing saved for ${occasion} yet. Tap ♡ on a gift to keep it here.`}
+                      action={active ? undefined : { label: "Find gifts", onClick: () => runSearch(), disabled: step !== null }}
+                    />
+                  </div>
                 ) : (
                   <ul className="mt-3 space-y-3">
                     {occasionKept.map((k) => (
@@ -1315,7 +1334,9 @@ function PersonProfile() {
                   </InfoTip>
                 </h3>
                 {occasionSearches.length === 0 ? (
-                  <p className="mt-2 text-meta text-muted">No searches for {occasion} yet.</p>
+                  <div className="mt-3">
+                    <EmptyState compact icon="history" text={`No searches for ${occasion} yet. Past results will be listed here.`} />
+                  </div>
                 ) : (
                   <ul className="mt-3 space-y-2">
                     {occasionSearches.map((s) => {
