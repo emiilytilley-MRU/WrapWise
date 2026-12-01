@@ -1,12 +1,20 @@
 // Animated WrapWise cart (the logo) rolling along while gifts drop into it.
 // Shown while the agents work. Animations live in globals.css (ww-*).
+//
+// The cart is traced from /public/logo.png (216 x 204 px) and drawn in the same
+// coordinates, so its shape, line weight, wheels and wordmark match the logo exactly.
 
 const TEAL = "#1D627A";
 const TERRACOTTA = "#BF6347";
 const CREAM = "#F3EBDD";
 
-// The rim of the basket: gifts land so their tops (and bows) peek out above it
-const RIM = 46;
+// Logo measurements (in logo pixels)
+const LOGO_HEIGHT = 204;
+const RIM = 57; // centre of the basket's top edge
+const STROKE = 11.5; // basket line thickness in the logo
+
+// Drawing area: the logo, plus a little room on the left for speed lines and below for the ground
+const VIEW = { x: -18, y: 0, w: 248, h: 214 };
 
 function Gift({
   x,
@@ -24,7 +32,7 @@ function Gift({
   n: 1 | 2 | 3;
 }) {
   const cx = x + w / 2;
-  const top = RIM + 8 - h; // the bottom sits just inside the basket, so most of the gift peeks out
+  const top = RIM + 12 - h; // the bottom sits just inside the basket, so most of the gift peeks out
   return (
     <g className={`ww-gift ww-gift-${n}`}>
       <rect
@@ -32,18 +40,18 @@ function Gift({
         y={top}
         width={w}
         height={h}
-        rx="3"
+        rx="4.5"
         fill={box}
         // A faint outline keeps the cream gift visible on the cream page
-        {...(box === CREAM ? { stroke: TERRACOTTA, strokeOpacity: 0.35, strokeWidth: 1.2 } : {})}
+        {...(box === CREAM ? { stroke: TERRACOTTA, strokeOpacity: 0.35, strokeWidth: 1.8 } : {})}
       />
       {/* Lid line and ribbon */}
-      <rect x={x} y={top + 6} width={w} height="1.6" fill="#000" opacity="0.08" />
-      <rect x={cx - 1.75} y={top} width="3.5" height={h} fill={ribbon} />
+      <rect x={x} y={top + 9} width={w} height="2.5" fill="#000" opacity="0.08" />
+      <rect x={cx - 2.8} y={top} width="5.6" height={h} fill={ribbon} />
       {/* Bow: two loops and a knot */}
-      <ellipse cx={cx - 4.2} cy={top - 2.6} rx="4.4" ry="2.7" transform={`rotate(-28 ${cx - 4.2} ${top - 2.6})`} fill={ribbon} />
-      <ellipse cx={cx + 4.2} cy={top - 2.6} rx="4.4" ry="2.7" transform={`rotate(28 ${cx + 4.2} ${top - 2.6})`} fill={ribbon} />
-      <circle cx={cx} cy={top - 0.6} r="2" fill={ribbon} />
+      <ellipse cx={cx - 6.6} cy={top - 4} rx="7" ry="4.3" transform={`rotate(-28 ${cx - 6.6} ${top - 4})`} fill={ribbon} />
+      <ellipse cx={cx + 6.6} cy={top - 4} rx="7" ry="4.3" transform={`rotate(28 ${cx + 6.6} ${top - 4})`} fill={ribbon} />
+      <circle cx={cx} cy={top - 1} r="3.2" fill={ribbon} />
     </g>
   );
 }
@@ -51,66 +59,78 @@ function Gift({
 function Wheel({ cx }: { cx: number }) {
   return (
     <g className="ww-wheel">
-      <circle cx={cx} cy="106" r="8" fill={TEAL} />
-      <circle cx={cx} cy="106" r="2.2" fill={CREAM} />
+      <circle cx={cx} cy="188" r="13.5" fill={TEAL} />
+      <circle cx={cx} cy="188" r="3.6" fill={CREAM} />
       {/* A small mark so you can see the wheel turning */}
-      <circle cx={cx + 4.4} cy="106" r="1.3" fill={CREAM} opacity="0.85" />
+      <circle cx={cx + 7.6} cy="188" r="2.1" fill={CREAM} opacity="0.85" />
     </g>
   );
 }
 
-export default function CartLoader({ label, size = 140 }: { label?: string; size?: number }) {
+// size = the height of the cart on screen, in px. The default matches the large logo (h-28 = 112px).
+export default function CartLoader({ label, size = 112 }: { label?: string; size?: number }) {
+  const scale = size / LOGO_HEIGHT;
+  const font = { fontFamily: "var(--font-bricolage), Arial, sans-serif", fontWeight: 800, letterSpacing: "-1.2px" };
   return (
     <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
-      <svg viewBox="0 0 170 124" width={size} height={(size * 124) / 170} aria-hidden="true" className="overflow-visible">
+      <svg
+        viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
+        width={VIEW.w * scale}
+        height={VIEW.h * scale}
+        aria-hidden="true"
+        className="overflow-visible"
+      >
         {/* Ground sliding past, so the cart looks like it's rolling */}
-        <line className="ww-ground" x1="8" y1="117" x2="164" y2="117" stroke="#E6E0D6" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="12 9" />
+        <line
+          className="ww-ground"
+          x1="-6"
+          y1="208"
+          x2="222"
+          y2="208"
+          stroke="#E6E0D6"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray="18 14"
+        />
 
         {/* Speed lines behind the cart */}
-        <g stroke={TEAL} strokeWidth="2.5" strokeLinecap="round" opacity="0.35">
-          <line className="ww-speed ww-speed-1" x1="2" y1="58" x2="13" y2="58" />
-          <line className="ww-speed ww-speed-2" x1="5" y1="68" x2="14" y2="68" />
-          <line className="ww-speed ww-speed-3" x1="2" y1="78" x2="13" y2="78" />
+        <g stroke={TEAL} strokeWidth="4" strokeLinecap="round" opacity="0.35">
+          <line className="ww-speed ww-speed-1" x1="-16" y1="84" x2="0" y2="84" />
+          <line className="ww-speed ww-speed-2" x1="-11" y1="104" x2="2" y2="104" />
+          <line className="ww-speed ww-speed-3" x1="-16" y1="124" x2="0" y2="124" />
         </g>
 
-        <Wheel cx={66} />
-        <Wheel cx={120} />
+        <Wheel cx={86} />
+        <Wheel cx={180} />
 
         {/* The cart body dips slightly each time a gift lands */}
         <g className="ww-cart">
-          <Gift n={1} x={58} w={25} h={24} box={TERRACOTTA} ribbon={CREAM} />
-          <Gift n={2} x={110} w={22} h={21} box={TEAL} ribbon={CREAM} />
-          <Gift n={3} x={84} w={23} h={28} box={CREAM} ribbon={TERRACOTTA} />
+          <Gift n={1} x={62} w={38} h={36} box={TERRACOTTA} ribbon={CREAM} />
+          <Gift n={2} x={148} w={34} h={32} box={TEAL} ribbon={CREAM} />
+          <Gift n={3} x={104} w={36} h={44} box={CREAM} ribbon={TERRACOTTA} />
 
-          {/* Basket, filled so the gifts sit inside it */}
+          {/* Basket (traced from the logo), filled so the gifts sit inside it */}
           <path
-            d="M40 46 H140 Q144.5 46 143.6 50.4 L135.6 89.6 Q134.8 94 130.3 94 H55 Q50.6 94 49.7 89.6 Z"
+            d={`M33 ${RIM} H202 Q207.5 ${RIM} 207 62.5 L198.4 159.5 Q197.9 165 192.4 165 H55.5 Q50 165 49.2 159.6 Z`}
             fill="#FFFFFF"
             stroke={TEAL}
-            strokeWidth="7"
+            strokeWidth={STROKE}
             strokeLinejoin="round"
           />
           {/* Handle */}
-          <path d="M20 30 H29 Q32.5 30 34 33.2 L40.5 47" fill="none" stroke={TEAL} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-          {/* Wordmark on the basket, like the logo */}
-          <text
-            x="93"
-            y="67"
-            textAnchor="middle"
-            fontSize="18"
-            fill={TEAL}
-            style={{ fontFamily: "var(--font-bricolage), Arial, sans-serif", fontWeight: 700, letterSpacing: "-0.4px" }}
-          >
+          <path
+            d={`M9 39 H25 Q29.5 39 30.6 43.4 L34 ${RIM + 1}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={STROKE - 1}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Wordmark, placed as in the logo */}
+          <text x="121" y="102" textAnchor="middle" fontSize="42" fill={TEAL} style={font}>
             wrap
           </text>
-          <text
-            x="93"
-            y="85"
-            textAnchor="middle"
-            fontSize="18"
-            fill={TERRACOTTA}
-            style={{ fontFamily: "var(--font-bricolage), Arial, sans-serif", fontWeight: 700, letterSpacing: "-0.4px" }}
-          >
+          <text x="121" y="142" textAnchor="middle" fontSize="42" fill={TERRACOTTA} style={font}>
             wise
           </text>
         </g>
