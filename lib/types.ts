@@ -41,6 +41,8 @@ export type SearchStats = {
   rush: boolean;
   genderFiltered: number;
   feedbackFiltered?: number;
+  // Don't-repeat memory: how many products were skipped, and why (older searches don't have this)
+  skipped?: { received: number; shown: number; disliked: number };
   reviewed: number;
   passed: number;
   removedExamples: { title: string; note: string }[];

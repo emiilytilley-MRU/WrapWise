@@ -61,6 +61,7 @@ export async function POST(req: Request) {
       kind?: string;
     }[];
     const feedback = allFeedback.filter((f) => f.kind !== "like");
+    const received = (Array.isArray(person.received) ? person.received : []).slice(0, 20).map(String);
     const liked = allFeedback.filter((f) => f.kind === "like");
     const feedbackText =
       (feedback.length
@@ -86,7 +87,11 @@ Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time
       timing && (timing.urgency === "rush" || timing.urgency === "late")
         ? `\nTime: needed by ${timing.needBy}, very soon. Prefer products from big retailers (store names ending in .ca or .com) over small online shops.`
         : ""
-    }${feedbackText}`;
+    }${feedbackText}${
+      received.length
+        ? `\nGifts they already received before (never pick the same kind of item again): ${received.join("; ")}`
+        : ""
+    }`;
 
     // Conditional: gender is a hard rule, not a preference
     const gender = String(person.gender ?? "");

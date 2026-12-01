@@ -67,7 +67,37 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, timing, gender, ageRange, occasion, feedback } = await req.json();
+    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback } = await req.json();
+
+    // Don't-repeat memory: skip what they've already received, what was shown in earlier searches
+    // for this occasion, and what the user hid. Each skip is counted so the results can say so.
+    const urls = (list: unknown) => new Set<string>(Array.isArray(list) ? list.map(String) : []);
+    const receivedUrls = urls(skip?.received);
+    const shownUrls = urls(skip?.shown);
+    const dislikedUrls = urls(skip?.disliked);
+    for (const u of urls(excludeUrls)) if (!receivedUrls.has(u) && !dislikedUrls.has(u)) shownUrls.add(u);
+    const skipped = { received: new Set<string>(), shown: new Set<string>(), disliked: new Set<string>() };
+    const notExcluded = (p: { url: string }) => {
+      const why = receivedUrls.has(p.url)
+        ? "received"
+        : dislikedUrls.has(p.url)
+          ? "disliked"
+          : shownUrls.has(p.url)
+            ? "shown"
+            : null;
+      if (why) skipped[why].add(p.url);
+      return why === null;
+    };
+
+    // Conditional: gifts they already received become a firm "no second one" rule (no second mug)
+    const receivedItems: { title: string; url: string; store?: string }[] = Array.isArray(skip?.receivedItems)
+      ? skip.receivedItems
+      : [];
+    const skipSameKind = feedbackRules(
+      receivedItems.map((r) => ({ title: String(r.title ?? ""), url: String(r.url ?? ""), reason: "Already has it" })),
+      gender,
+      occasion
+    );
 
     // Conditional: "Not for them" feedback becomes firm rules (no more mugs, nothing pricier, ...)
     const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion);
@@ -83,7 +113,6 @@ export async function POST(req: Request) {
     // Conditional: when time is short, lean on big retailers with in-store pickup
     const rush = timing?.urgency === "rush" || timing?.urgency === "late";
     const budgetMax: number = plan.budgetMax ?? 50;
-    const exclude = new Set<string>(Array.isArray(excludeUrls) ? excludeUrls : []);
 
     // Use the Profiler's gift ideas (or one general idea if there are none)
     let ideas: Idea[] =
@@ -133,7 +162,7 @@ export async function POST(req: Request) {
             countRejected
           )
         )
-        .filter((p) => !exclude.has(p.url))
+        .filter(notExcluded)
         .sort((a, b) => b.score - a.score);
 
       const perStore: Record<string, number> = {};
@@ -161,7 +190,7 @@ export async function POST(req: Request) {
         const extra = (await searchTavily(query, domains, 5))
           .filter(
             (p) =>
-              !exclude.has(p.url) &&
+              notExcluded(p) &&
               !isSkippable(p.title) &&
               ((idea.mustInclude ?? []).length === 0 ||
                 (idea.mustInclude ?? []).some((w) => hasWord(`${p.title} ${p.url}`, w))) &&
@@ -185,6 +214,11 @@ export async function POST(req: Request) {
     const seen = new Set<string>();
     const combined = interleave(perIdea);
     const all = combined
+      .filter((p) => {
+        if (!skipSameKind(p)) return true;
+        skipped.received.add(p.url);
+        return false;
+      })
       .filter((p) => {
         if (!skipForFeedback(p)) return true;
         feedbackFiltered++;
@@ -216,6 +250,11 @@ export async function POST(req: Request) {
         rush,
         genderFiltered,
         feedbackFiltered,
+        skipped: {
+          received: skipped.received.size,
+          shown: skipped.shown.size,
+          disliked: skipped.disliked.size + feedbackFiltered,
+        },
       },
     });
   } catch (err) {

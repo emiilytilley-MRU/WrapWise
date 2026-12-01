@@ -17,6 +17,7 @@ export async function POST(req: Request) {
     const budgetMax = person.budget ?? 50;
     const request: string = (person.request ?? "").trim();
     const avoid: string[] = Array.isArray(person.avoid) ? person.avoid.slice(0, 15) : [];
+    const received: string[] = Array.isArray(person.received) ? person.received.slice(0, 20) : [];
     type Fb = { title: string; reason: string; kind?: string; idea?: string };
     const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as Fb[];
     const feedback = allFeedback.filter((f) => f.kind !== "like");
@@ -69,7 +70,8 @@ Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
 ${timeRule}
 ${request ? `What the user wants this time: ${request}` : ""}
-${avoid.length ? `Already suggested or bought before (suggest different things): ${avoid.join("; ")}` : ""}
+${avoid.length ? `Already suggested in earlier searches (suggest different things): ${avoid.join("; ")}` : ""}
+${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
 ${liked.length ? `Gifts the user said "More like this" to (plan ideas in the same spirit: similar kind, style or interest, but not the same item): ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}` : ""}
 

@@ -62,6 +62,16 @@ async function postJSON(url: string, body: unknown) {
   return data;
 }
 
+// "Skipped 3 gifts they've already received · 5 shown in earlier searches"
+function skippedNote(sk: { received: number; shown: number; disliked: number }) {
+  const parts = [
+    sk.received > 0 ? `${sk.received} gift${sk.received === 1 ? "" : "s"} they've already received` : "",
+    sk.shown > 0 ? `${sk.shown} shown in earlier searches` : "",
+    sk.disliked > 0 ? `${sk.disliked} like ones you marked Less like this` : "",
+  ].filter(Boolean);
+  return parts.length ? `Skipped ${parts.join(" · ")}` : "";
+}
+
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" });
 }
@@ -179,17 +189,31 @@ function PersonProfile() {
       ...(s.bundles ?? []).flatMap((b) => b.items),
       ...(s.sets ?? []).flatMap((set) => set.items),
     ]);
-    // Also skip anything already bought (any occasion) or marked "not for them"
-    const bought = kept.filter((k) => k.bought).map((k) => k.product);
+    // Gifts they've already received: bought for any occasion, or kept for them in a past year
+    const receivedProducts = kept
+      .filter((k) => k.bought || now - new Date(k.created_at).getTime() > YEAR_MS)
+      .map((k) => k.product);
+    // Also skip anything marked "Less like this"
     const disliked = (person.feedback ?? []).filter((f) => !isLike(f));
-    const excludeUrls = [
-      ...new Set([...seenProducts.map((p) => p.url), ...bought.map((p) => p.url), ...disliked.map((f) => f.url)]),
-    ];
-    const avoid = [...new Set([...bought.map((p) => p.title), ...seenProducts.map((p) => p.title)])].slice(0, 15);
+    const skip = {
+      received: [...new Set(receivedProducts.map((p) => p.url))],
+      receivedItems: receivedProducts.map((p) => ({ title: p.title, url: p.url, store: p.store })),
+      shown: [...new Set(seenProducts.map((p) => p.url))],
+      disliked: [...new Set(disliked.map((f) => f.url))],
+    };
+    const avoid = [...new Set(seenProducts.map((p) => p.title))].slice(0, 15);
+    const received = [...new Set(receivedProducts.map((p) => p.title))].slice(0, 20);
     // Conditional: how much time is left changes what the agents look for
     const t = timingFor(occasion, person.occasion_settings);
     const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
-    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request: requestText, timing };
+    const searchPerson = {
+      ...person,
+      budget: budgetFor(person, occasion),
+      occasion,
+      request: requestText,
+      timing,
+      received,
+    };
 
     try {
       // Agent 1: Profiler
@@ -200,7 +224,7 @@ function PersonProfile() {
       setStep("scout");
       const scout = await postJSON("/api/scout", {
         plan,
-        excludeUrls,
+        skip,
         timing,
         gender: person.gender,
         ageRange: person.age_range,
@@ -238,6 +262,7 @@ function PersonProfile() {
         rush: Boolean(scout.stats?.rush),
         genderFiltered: scout.stats?.genderFiltered ?? 0,
         feedbackFiltered: scout.stats?.feedbackFiltered ?? 0,
+        skipped: scout.stats?.skipped,
         reviewed: review.reviewed,
         passed: review.passed,
         removedExamples: review.removedExamples,
@@ -896,6 +921,16 @@ function PersonProfile() {
               {active && (
                 <>
                   {active.plan?.summary && <p className="rounded-2xl bg-brand/5 p-5 text-ink">{active.plan.summary}</p>}
+
+                  {active.stats?.skipped && skippedNote(active.stats.skipped) && (
+                    <p className="-mt-4 flex items-center gap-2 px-1 text-meta text-muted">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="h-4 w-4 shrink-0 text-accent" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+                      </svg>
+                      {skippedNote(active.stats.skipped)}
+                    </p>
+                  )}
 
                   {active.stats && (
                     <AgentPanel stats={active.stats} picks={visiblePicks.length} sets={visibleSets.length} />
