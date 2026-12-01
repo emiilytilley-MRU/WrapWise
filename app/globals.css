@@ -46,23 +46,70 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* Loading animation: gifts drop into the WrapWise cart */
-@keyframes ww-drop {
-  0% { transform: translateY(-16px); opacity: 0; }
-  12% { opacity: 1; }
-  42% { transform: translateY(46px); opacity: 1; }
-  82% { transform: translateY(46px); opacity: 1; }
-  100% { transform: translateY(46px); opacity: 0; }
+/* Loading animation: the WrapWise cart rolls along while gifts drop into it.
+   One 3.6s loop: gifts land at 16%, 38% and 60%, the basket dips as each lands,
+   then all three sink into the cart together and the loop starts again. */
+@keyframes ww-gift-1 {
+  0% { transform: translateY(-72px); opacity: 0; animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.53); }
+  4% { opacity: 1; }
+  16% { transform: translateY(0) scale(1.07, 0.9); animation-timing-function: ease-out; }
+  21% { transform: translateY(-4px) scale(0.98, 1.03); animation-timing-function: ease-in-out; }
+  26%, 84% { transform: translateY(0) scale(1); opacity: 1; animation-timing-function: ease-in; }
+  93%, 100% { transform: translateY(16px) scale(1); opacity: 0; }
 }
-@keyframes ww-bump {
-  0%, 40%, 100% { transform: translateY(0); }
-  48% { transform: translateY(2px); }
-  56% { transform: translateY(0); }
+@keyframes ww-gift-2 {
+  0%, 22% { transform: translateY(-72px); opacity: 0; animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.53); }
+  26% { opacity: 1; }
+  38% { transform: translateY(0) scale(1.07, 0.9); animation-timing-function: ease-out; }
+  43% { transform: translateY(-4px) scale(0.98, 1.03); animation-timing-function: ease-in-out; }
+  48%, 84% { transform: translateY(0) scale(1); opacity: 1; animation-timing-function: ease-in; }
+  93%, 100% { transform: translateY(16px) scale(1); opacity: 0; }
 }
-.ww-drop { animation: ww-drop 2.7s ease-in infinite; opacity: 0; }
-.ww-drop-2 { animation-delay: 0.7s; }
-.ww-drop-3 { animation-delay: 1.4s; }
-.ww-cart, .ww-wheel { animation: ww-bump 0.8s ease-in-out infinite; transform-box: fill-box; }
+@keyframes ww-gift-3 {
+  0%, 44% { transform: translateY(-72px); opacity: 0; animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.53); }
+  48% { opacity: 1; }
+  60% { transform: translateY(0) scale(1.07, 0.9); animation-timing-function: ease-out; }
+  65% { transform: translateY(-4px) scale(0.98, 1.03); animation-timing-function: ease-in-out; }
+  70%, 84% { transform: translateY(0) scale(1); opacity: 1; animation-timing-function: ease-in; }
+  93%, 100% { transform: translateY(16px) scale(1); opacity: 0; }
+}
+/* The basket dips a little as each gift lands */
+@keyframes ww-cart {
+  0%, 14%, 36%, 58%, 100% { transform: translateY(0); }
+  17%, 39% { transform: translateY(1.6px); }
+  61% { transform: translateY(2.2px); }
+  23%, 45%, 67% { transform: translateY(0); }
+}
+@keyframes ww-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes ww-ground {
+  to { stroke-dashoffset: 42; }
+}
+@keyframes ww-speed {
+  0% { transform: translateX(5px); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateX(-9px); opacity: 0; }
+}
+.ww-gift {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 100%; /* squash from the bottom, like it's landing */
+  animation-duration: 3.6s;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+.ww-gift-1 { animation-name: ww-gift-1; }
+.ww-gift-2 { animation-name: ww-gift-2; }
+.ww-gift-3 { animation-name: ww-gift-3; }
+.ww-cart { animation: ww-cart 3.6s ease-in-out infinite; }
+.ww-wheel { transform-box: fill-box; transform-origin: center; animation: ww-spin 0.9s linear infinite; }
+.ww-ground { animation: ww-ground 0.9s linear infinite; }
+.ww-speed { animation: ww-speed 1.2s ease-out infinite; opacity: 0; }
+.ww-speed-2 { animation-delay: 0.4s; }
+.ww-speed-3 { animation-delay: 0.8s; }
 @media (prefers-reduced-motion: reduce) {
-  .ww-drop, .ww-cart, .ww-wheel { animation: none; opacity: 1; }
+  /* A still, full cart instead of motion */
+  .ww-gift, .ww-cart, .ww-wheel, .ww-ground { animation: none; opacity: 1; transform: none; }
+  .ww-speed { display: none; }
 }
