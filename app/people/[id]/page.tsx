@@ -14,7 +14,7 @@ import InfoTip from "@/components/InfoTip";
 
 const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
   late: { label: "Past your need-by date", className: "bg-red-50 text-red-700" },
-  rush: { label: "Rush: favouring in-store pickup", className: "bg-accent text-white" },
+  rush: { label: "Short on time", className: "bg-accent text-white" },
   soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
   normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
 };
@@ -110,6 +110,8 @@ function PersonProfile() {
   const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  // Last-minute mode: null = automatic (on when the need-by date is close), or the user's choice
+  const [lastMinuteChoice, setLastMinuteChoice] = useState<boolean | null>(null);
   // "Now" for the spending tracker, read once so the page renders the same way each time
   const [now] = useState(() => Date.now());
 
@@ -155,6 +157,7 @@ function PersonProfile() {
   function switchOccasion(o: string) {
     setOccasion(o);
     setBudgetDraft(null);
+    setLastMinuteChoice(null);
     setActiveSearchId(null);
     setRequest("");
     setError("");
@@ -212,6 +215,7 @@ function PersonProfile() {
     // Conditional: how much time is left changes what the agents look for
     const t = timingFor(occasion, person.occasion_settings);
     const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
+    const lastMinute = lastMinuteChoice ?? (t?.urgency === "rush" || t?.urgency === "late");
     const searchPerson = {
       ...person,
       budget: budgetFor(person, occasion),
@@ -219,6 +223,7 @@ function PersonProfile() {
       request: requestText,
       timing,
       received,
+      lastMinute,
     };
 
     try {
@@ -232,6 +237,7 @@ function PersonProfile() {
         plan,
         skip,
         timing,
+        lastMinute,
         gender: person.gender,
         ageRange: person.age_range,
         occasion,
@@ -416,6 +422,7 @@ function PersonProfile() {
       url: product.url,
       image: product.image,
       ...(product.why ? { why: product.why } : {}),
+      ...(product.fast ? { fast: product.fast } : {}),
     };
     const { data, error: keepError } = await supabase
       .from("kept_gifts")
@@ -513,6 +520,8 @@ function PersonProfile() {
   const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
   const stepIndex = step ? STEPS.findIndex((s) => s.key === step) : -1;
   const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
+  const autoLastMinute = currentTiming?.urgency === "rush" || currentTiming?.urgency === "late";
+  const lastMinuteOn = lastMinuteChoice ?? autoLastMinute;
   const visiblePicks = (active?.picks ?? []).filter((p) => !hiddenUrls.has(p.product.url));
   const visibleSets = (active?.sets ?? []).filter((set) => set.items.every((p) => !hiddenUrls.has(p.url)));
   const spent = occasionKept
@@ -843,6 +852,63 @@ function PersonProfile() {
                       Add a date
                     </button>{" "}
                     to get reminders and time-aware picks.
+                  </p>
+                )}
+
+                {/* Last-minute mode switch */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-meta">
+                    <span className="font-medium">Last-minute mode</span>
+                    <InfoTip label="About last-minute mode">
+                      For when you need a gift fast. WrapWise favours big Canadian stores with in-store pickup or fast
+                      shipping, skips made-to-order gifts, and also suggests gift cards, classes and experiences that
+                      fit their interests. It turns on by itself when your need-by date is close, and you can switch it
+                      on or off anytime.
+                    </InfoTip>
+                    <span className="block text-muted">
+                      {lastMinuteChoice === null
+                        ? autoLastMinute
+                          ? "On automatically: the date is close."
+                          : "Off. Turn it on if you need a gift fast."
+                        : lastMinuteChoice
+                          ? "On (your choice)."
+                          : "Off (your choice)."}
+                      {lastMinuteChoice !== null && (
+                        <button
+                          onClick={() => setLastMinuteChoice(null)}
+                          className="ml-2 font-medium text-brand hover:underline"
+                        >
+                          Use automatic
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={lastMinuteOn}
+                    aria-label="Last-minute mode"
+                    onClick={() => setLastMinuteChoice(!lastMinuteOn)}
+                    disabled={step !== null}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${
+                      lastMinuteOn ? "bg-accent" : "bg-line"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                        lastMinuteOn ? "left-[1.375rem]" : "left-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+                {lastMinuteOn && (
+                  <p className="mt-3 flex items-center gap-2 rounded-xl bg-accent/10 px-3 py-2 text-meta text-accent">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0" aria-hidden="true">
+                      <circle cx="12" cy="13" r="8" />
+                      <path d="M12 9v4l2.5 2M9 2h6" />
+                    </svg>
+                    <span>
+                      <span className="font-semibold">Last-minute mode:</span> favouring gifts you can get in time
+                    </span>
                   </p>
                 )}
 

@@ -56,6 +56,7 @@ export type Idea = {
   storeCategories: string[];
   isElectronics: boolean;
   mustInclude?: string[];
+  isDigital?: boolean; // last-minute mode: e-gift card, online class, experience
 };
 
 export type Plan = {
@@ -78,6 +79,7 @@ export type Product = {
   shipNote?: string;
   audience?: string;
   why?: string; // short "Why this gift" note tied to the person's interests
+  fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift
 };
 
 export type Bundle = { items: Product[]; total: number };

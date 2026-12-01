@@ -10,6 +10,7 @@ type Idea = {
   storeCategories: string[];
   isElectronics: boolean;
   mustInclude: string[];
+  isDigital: boolean;
 };
 
 export async function POST(req: Request) {
@@ -26,11 +27,20 @@ export async function POST(req: Request) {
 
     // Conditional: time left until the need-by date changes the kind of gifts to plan
     const timing = person.timing as { daysLeft: number; urgency: string; needBy: string } | null;
+    // Conditional: last-minute mode is on automatically when time is short, or when the user turns it on
+    const lastMinute =
+      typeof person.lastMinute === "boolean"
+        ? person.lastMinute
+        : Boolean(timing && (timing.urgency === "rush" || timing.urgency === "late"));
     let timeRule = "";
-    if (timing && (timing.urgency === "rush" || timing.urgency === "late")) {
-      timeRule = `Time: the user needs this gift by ${timing.needBy}, only ${Math.max(0, timing.daysLeft)} days away. Plan gifts that are easy to get quickly in Canada, like things big retailers keep in stock for in-store pickup (Canadian Tire, Indigo, Best Buy, SportChek, Shoppers Drug Mart). Don't suggest personalized, custom-made or made-to-order gifts.`;
-    } else if (timing && timing.urgency === "soon") {
-      timeRule = `Time: the user needs this gift by ${timing.needBy}, about ${timing.daysLeft} days away. Avoid personalized, custom-made or made-to-order gifts.`;
+    if (lastMinute) {
+      const when = timing
+        ? `the user needs this gift by ${timing.needBy}, only ${Math.max(0, timing.daysLeft)} days away`
+        : "the user needs this gift very soon";
+      timeRule = `Time (last-minute mode): ${when}. Plan gifts that are easy to get quickly in Canada, like things big retailers keep in stock for in-store pickup or fast shipping (Canadian Tire, Indigo, Best Buy, SportChek, Shoppers Drug Mart). Don't suggest personalized, custom-made or made-to-order gifts.
+Also include 1 or 2 ideas that can be given instantly and still fit their interests: an e-gift card to a store tied to an interest (for example "Indigo e-gift card" for a reader, "SportChek gift card" for a runner), an online class, or an experience like a class, tasting or tickets. Set isDigital to true for those ideas only.`;
+    } else if (timing && (timing.urgency === "soon" || timing.urgency === "rush" || timing.urgency === "late")) {
+      timeRule = `Time: the user needs this gift by ${timing.needBy}, about ${Math.max(0, timing.daysLeft)} days away. Avoid personalized, custom-made or made-to-order gifts.`;
     }
 
     // Conditional: the relationship sets the gift direction
@@ -91,6 +101,7 @@ ${genderRule}
 - searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 - isElectronics: true only if the idea is a tech gadget or tech accessory
+- isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
 
 Writing rules for the summary:
@@ -102,7 +113,7 @@ Reply with JSON only, in this exact shape:
 {
   "summary": "the summary",
   "ideas": [
-    { "interest": "hockey", "idea": "NHL team toque", "searchTerms": ["toque", "beanie"], "storeCategories": ["sports", "fashion"], "isElectronics": false, "mustInclude": ["hockey", "nhl"] }
+    { "interest": "hockey", "idea": "NHL team toque", "searchTerms": ["toque", "beanie"], "storeCategories": ["sports", "fashion"], "isElectronics": false, "mustInclude": ["hockey", "nhl"], "isDigital": false }
   ]
 }`;
 
@@ -117,6 +128,7 @@ Reply with JSON only, in this exact shape:
           storeCategories: s.list(s.oneOf(CATEGORY_KEYS), 2),
           isElectronics: s.bool(),
           mustInclude: s.list(s.str()),
+          isDigital: s.bool(),
         }),
         6
       ),
@@ -134,6 +146,7 @@ Reply with JSON only, in this exact shape:
         ),
         isElectronics: Boolean(i.isElectronics),
         mustInclude: Array.isArray(i.mustInclude) ? i.mustInclude.map((w) => String(w).toLowerCase()) : [],
+        isDigital: lastMinute && Boolean(i.isDigital),
       }))
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .slice(0, 6);

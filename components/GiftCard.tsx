@@ -67,6 +67,21 @@ export default function GiftCard({ product, reason, kept = false, liked = false,
         )}
       </a>
 
+      {product.fast && (
+        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-meta font-medium text-brand shadow">
+          {product.fast === "digital" ? (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5V20h16V9.5M9.5 20v-5h5v5" />
+            </svg>
+          )}
+          {product.fast === "digital" ? "Digital" : "Pickup option"}
+        </span>
+      )}
+
       {onToggleKeep && (
         <button
           onClick={() => onToggleKeep(product)}

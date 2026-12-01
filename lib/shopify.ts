@@ -13,6 +13,7 @@ export type Product = {
   shipNote?: string;
   audience?: string; // who the store made it for ("women", "men", "unisex", "not stated")
   why?: string; // short "Why this gift" note tied to the person's interests
+  fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift
 };
 
 export type ShopifyProduct = {
@@ -51,10 +52,20 @@ export function hasWord(text: string, phrase: string): boolean {
   return t.includes(` ${p} `) || t.includes(` ${p}s `) || t.includes(` ${p}es `);
 }
 
-export function isSkippable(title: string): boolean {
+// Words that are fine in last-minute mode, where gift cards, classes and tickets are welcome
+const DIGITAL_OK = new Set(["gift card", "giftcard", "e-gift", "subscription", "ticket", "tickets", "workshop"]);
+
+// Gift cards, e-gifts, classes and experiences: things you can give instantly
+export const DIGITAL_WORDS =
+  /\b(gift ?card|e-?gift|egift|digital|online class|masterclass|class|classes|course|lesson|lessons|workshop|experience|tickets?|subscription|membership|voucher|e-?book|audiobook)\b/i;
+
+export function isSkippable(title: string, allowDigital = false): boolean {
   const t = title.toLowerCase();
   const words = new Set(t.split(/[^a-zà-ÿ0-9-]+/));
-  return SKIP_PHRASES.some((p) => t.includes(p)) || SKIP_WORDS.some((w) => words.has(w));
+  return (
+    SKIP_PHRASES.some((p) => !(allowDigital && DIGITAL_OK.has(p)) && t.includes(p)) ||
+    SKIP_WORDS.some((w) => !(allowDigital && DIGITAL_OK.has(w)) && words.has(w))
+  );
 }
 
 // How well a product matches the idea's search terms.

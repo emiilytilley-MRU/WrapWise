@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, type Store } from "@/lib/stores";
-import { hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
+import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Store } from "@/lib/stores";
+import { DIGITAL_WORDS, hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules } from "@/lib/feedback";
@@ -21,6 +21,7 @@ type Idea = {
   storeCategories: string[];
   isElectronics: boolean;
   mustInclude?: string[];
+  isDigital?: boolean;
 };
 
 type Bundle = { items: Product[]; total: number };
@@ -67,7 +68,7 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback } = await req.json();
+    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute } = await req.json();
 
     // Don't-repeat memory: skip what they've already received, what was shown in earlier searches
     // for this occasion, and what the user hid. Each skip is counted so the results can say so.
@@ -110,8 +111,10 @@ export async function POST(req: Request) {
     const countRejected = () => {
       genderFiltered++;
     };
-    // Conditional: when time is short, lean on big retailers with in-store pickup
-    const rush = timing?.urgency === "rush" || timing?.urgency === "late";
+    // Conditional: last-minute mode leans on big retailers with in-store pickup, plus digital gifts.
+    // It's on automatically when time is short, but the user can switch it on or off.
+    const rush =
+      typeof lastMinute === "boolean" ? lastMinute : timing?.urgency === "rush" || timing?.urgency === "late";
     const budgetMax: number = plan.budgetMax ?? 50;
 
     // Use the Profiler's gift ideas (or one general idea if there are none)
@@ -178,20 +181,22 @@ export async function POST(req: Request) {
 
     // Conditional: if an idea found fewer than 2 products (or it's electronics),
     // search the big retailers for that idea with Tavily
+    // In last-minute mode, digital ideas (gift cards, classes) go first: small shops can't send those
     const needsTavily = ideas
-      .map((idea, k) => ({ idea, k }))
-      .filter(({ idea, k }) => rush || perIdea[k].length < 2 || idea.isElectronics)
+      .map((idea, k) => ({ idea, k, digital: rush && Boolean(idea.isDigital) }))
+      .filter(({ idea, k, digital }) => rush || digital || perIdea[k].length < 2 || idea.isElectronics)
+      .sort((a, b) => Number(b.digital) - Number(a.digital))
       .slice(0, rush ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
 
     await Promise.all(
-      needsTavily.map(async ({ idea, k }) => {
+      needsTavily.map(async ({ idea, k, digital }) => {
         const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
-        const query = rush ? `${idea.idea} in store pickup` : idea.idea;
+        const query = digital ? idea.idea : rush ? `${idea.idea} in store pickup` : idea.idea;
         const extra = (await searchTavily(query, domains, 5))
           .filter(
             (p) =>
               notExcluded(p) &&
-              !isSkippable(p.title) &&
+              !isSkippable(p.title, digital) &&
               ((idea.mustInclude ?? []).length === 0 ||
                 (idea.mustInclude ?? []).some((w) => hasWord(`${p.title} ${p.url}`, w))) &&
               (p.price === null || (p.price >= MIN_PRICE && p.price <= budgetMax))
@@ -203,7 +208,16 @@ export async function POST(req: Request) {
             return false;
           })
           .slice(0, 3)
-          .map(({ p, a }) => ({ ...p, idea: idea.idea, audience: audienceLabel(a) }));
+          .map(({ p, a }) => {
+            // Badges: digital gifts can be sent right away; big retailers offer in-store pickup
+            const fast: Product["fast"] =
+              rush && (digital || DIGITAL_WORDS.test(p.title))
+                ? "digital"
+                : rush && PICKUP_RETAILERS.has(p.store)
+                  ? "pickup"
+                  : undefined;
+            return { ...p, idea: idea.idea, audience: audienceLabel(a), ...(fast ? { fast } : {}) };
+          });
         // In a rush, put big-retailer results first
         if (rush) perIdea[k].unshift(...extra);
         else perIdea[k].push(...extra);

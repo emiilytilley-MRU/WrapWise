@@ -50,12 +50,17 @@ export async function POST(req: Request) {
         (p, i) =>
           `${i}. ${p.title} | ${p.store} | ${p.price !== null ? `$${p.price.toFixed(2)}` : "price unknown"} | made for: ${
             p.audience ?? "not stated"
-          } | idea: ${p.idea ?? "general"}`
+          } | idea: ${p.idea ?? "general"}${p.fast ? ` | fast: ${p.fast}` : ""}`
       )
       .join("\n");
 
     const request = String(person.request ?? "").trim();
     const timing = person.timing as { urgency: string; needBy: string } | null;
+    // Conditional: last-minute mode (automatic when time is short, or switched on by the user)
+    const lastMinute =
+      typeof person.lastMinute === "boolean"
+        ? person.lastMinute
+        : Boolean(timing && (timing.urgency === "rush" || timing.urgency === "late"));
     const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as {
       title: string;
       reason: string;
@@ -87,8 +92,8 @@ Occasion: ${person.occasion}
 Interests: ${person.interests ?? "not given"}
 Dislikes: ${person.dislikes ?? "none"}
 Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}` : ""}${
-      timing && (timing.urgency === "rush" || timing.urgency === "late")
-        ? `\nTime: needed by ${timing.needBy}, very soon. Prefer products from big retailers (store names ending in .ca or .com) over small online shops.`
+      lastMinute
+        ? `\nTime (last-minute mode): needed ${timing ? `by ${timing.needBy}, ` : ""}very soon. Prefer products marked "fast: pickup" or "fast: digital", and big retailers (store names ending in .ca or .com) over small online shops. Gift cards, e-gift cards, classes and experiences are fine here when they clearly connect to one of their interests.`
         : ""
     }${feedbackText}${
       received.length
@@ -125,7 +130,9 @@ Set "keep" to false if the product:
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - isn't one specific product (for example a category page, a list of products, or a store page)
-- isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)
+- isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)${
+      lastMinute ? " (in last-minute mode, a gift card, class or experience tied to their interests counts as a real gift)" : ""
+    }
 - has a title that isn't in English
 - is made for a different gender than theirs (check "made for" and the name), or is a kids' product when they're an adult
 - doesn't suit their age range
@@ -189,7 +196,7 @@ Reply with JSON only, in this exact shape:
         (id) =>
           `${id}. ${items[id].title} | ${items[id].store} | ${
             items[id].price !== null ? `$${items[id].price!.toFixed(2)}` : "price unknown"
-          } | made for: ${items[id].audience ?? "not stated"} | idea: ${items[id].idea ?? "general"}`
+          } | made for: ${items[id].audience ?? "not stated"} | idea: ${items[id].idea ?? "general"}${items[id].fast ? ` | fast: ${items[id].fast}` : ""}`
       )
       .join("\n");
 
