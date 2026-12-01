@@ -14,8 +14,10 @@ export type Person = {
   created_at?: string;
 };
 
-// A gift the user marked "not for them", and why
+// A gift the user marked "More like this" (like) or "Less like this" (dislike), and why.
+// Feedback saved before likes existed has no kind, and counts as a dislike.
 export type Feedback = {
+  kind?: "like" | "dislike";
   url: string;
   title: string;
   reason: string;
@@ -23,7 +25,12 @@ export type Feedback = {
   at: string;
   store?: string;
   price?: number | null;
+  idea?: string;
 };
+
+export function isLike(f: { kind?: string }) {
+  return f.kind === "like";
+}
 
 // What each agent did during one search (for the "How we picked these" panel)
 export type SearchStats = {

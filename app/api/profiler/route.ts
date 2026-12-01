@@ -17,7 +17,10 @@ export async function POST(req: Request) {
     const budgetMax = person.budget ?? 50;
     const request: string = (person.request ?? "").trim();
     const avoid: string[] = Array.isArray(person.avoid) ? person.avoid.slice(0, 15) : [];
-    const feedback = (Array.isArray(person.feedback) ? person.feedback : []) as { title: string; reason: string }[];
+    type Fb = { title: string; reason: string; kind?: string; idea?: string };
+    const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as Fb[];
+    const feedback = allFeedback.filter((f) => f.kind !== "like");
+    const liked = allFeedback.filter((f) => f.kind === "like");
 
     // Conditional: time left until the need-by date changes the kind of gifts to plan
     const timing = person.timing as { daysLeft: number; urgency: string; needBy: string } | null;
@@ -68,6 +71,7 @@ ${timeRule}
 ${request ? `What the user wants this time: ${request}` : ""}
 ${avoid.length ? `Already suggested or bought before (suggest different things): ${avoid.join("; ")}` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
+${liked.length ? `Gifts the user said "More like this" to (plan ideas in the same spirit: similar kind, style or interest, but not the same item): ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}` : ""}
 
 Gift idea rules:
 - Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)

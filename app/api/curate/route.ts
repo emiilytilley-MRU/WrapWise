@@ -55,13 +55,26 @@ export async function POST(req: Request) {
 
     const request = String(person.request ?? "").trim();
     const timing = person.timing as { urgency: string; needBy: string } | null;
-    const feedback = (Array.isArray(person.feedback) ? person.feedback : []) as { title: string; reason: string }[];
-    const feedbackText = feedback.length
-      ? `\nGifts the user said were NOT right for them (avoid anything similar): ${feedback
-          .slice(-10)
-          .map((f) => `${f.title} (${f.reason})`)
-          .join("; ")}`
-      : "";
+    const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as {
+      title: string;
+      reason: string;
+      kind?: string;
+    }[];
+    const feedback = allFeedback.filter((f) => f.kind !== "like");
+    const liked = allFeedback.filter((f) => f.kind === "like");
+    const feedbackText =
+      (feedback.length
+        ? `\nGifts the user said were NOT right for them (avoid anything similar): ${feedback
+            .slice(-10)
+            .map((f) => `${f.title} (${f.reason})`)
+            .join("; ")}`
+        : "") +
+      (liked.length
+        ? `\nGifts the user said "More like this" to (favour products similar to these): ${liked
+            .slice(-10)
+            .map((f) => f.title)
+            .join("; ")}`
+        : "");
     const about = `Name: ${person.name}
 Relationship: ${person.relationship}
 Age range: ${person.age_range ?? "not given"}

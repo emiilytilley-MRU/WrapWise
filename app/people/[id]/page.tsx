@@ -18,6 +18,7 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
   soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
   normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
 };
+import { isLike } from "@/lib/types";
 import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats } from "@/lib/types";
 import AgentPanel from "@/components/AgentPanel";
 import ShareButton from "@/components/ShareButton";
@@ -37,6 +38,9 @@ const REFINES = [
 ];
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+// What "Refresh with my feedback" asks the agents for
+const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
 
 type Step = "plan" | "scout" | "curate" | "save";
 
@@ -177,7 +181,7 @@ function PersonProfile() {
     ]);
     // Also skip anything already bought (any occasion) or marked "not for them"
     const bought = kept.filter((k) => k.bought).map((k) => k.product);
-    const disliked = person.feedback ?? [];
+    const disliked = (person.feedback ?? []).filter((f) => !isLike(f));
     const excludeUrls = [
       ...new Set([...seenProducts.map((p) => p.url), ...bought.map((p) => p.url), ...disliked.map((f) => f.url)]),
     ];
@@ -201,7 +205,7 @@ function PersonProfile() {
         gender: person.gender,
         ageRange: person.age_range,
         occasion,
-        feedback: disliked,
+        feedback: person.feedback ?? [],
       });
       let products: Product[] = scout.products ?? [];
       const extras: Product[] = scout.extras ?? [];
@@ -309,20 +313,11 @@ function PersonProfile() {
     else setKept((prev) => prev.map((x) => (x.id === k.id ? data : x)));
   }
 
-  // Save "not for them" feedback to the profile so future searches learn from it
-  async function notForThem(product: Product, reason: string) {
+  // Save feedback on the person's profile (replacing any earlier feedback on the same gift)
+  async function saveFeedback(product: Product, entry: Feedback | null) {
     if (!person) return;
-    const entry: Feedback = {
-      url: product.url,
-      title: product.title,
-      reason,
-      occasion,
-      at: new Date().toISOString(),
-      // Saved so future searches can skip similar products from this store or price
-      store: product.store,
-      price: product.price,
-    };
-    const feedback = [...(person.feedback ?? []).filter((f) => f.url !== product.url), entry].slice(-40);
+    const rest = (person.feedback ?? []).filter((f) => f.url !== product.url);
+    const feedback = (entry ? [...rest, entry] : rest).slice(-40);
     const { data, error: updateError } = await supabase
       .from("people")
       .update({ feedback })
@@ -331,6 +326,43 @@ function PersonProfile() {
       .single();
     if (updateError) setError(updateError.message);
     else setPerson(data);
+  }
+
+  // "More like this": tap again to undo
+  async function toggleLike(product: Product) {
+    const already = (person?.feedback ?? []).some((f) => f.url === product.url && isLike(f));
+    await saveFeedback(
+      product,
+      already
+        ? null
+        : {
+            kind: "like",
+            url: product.url,
+            title: product.title,
+            reason: "More like this",
+            occasion,
+            at: new Date().toISOString(),
+            store: product.store,
+            price: product.price,
+            idea: product.idea,
+          }
+    );
+  }
+
+  // "Less like this", with a reason, so future searches learn from it
+  async function notForThem(product: Product, reason: string) {
+    await saveFeedback(product, {
+      kind: "dislike",
+      url: product.url,
+      title: product.title,
+      reason,
+      occasion,
+      at: new Date().toISOString(),
+      // Saved so future searches can skip similar products from this store or price
+      store: product.store,
+      price: product.price,
+      idea: product.idea,
+    });
   }
 
   async function removeKept(keptId: string) {
@@ -436,8 +468,12 @@ function PersonProfile() {
   const dislikeList = splitList(person.dislikes);
   const isAllSaved = occasion === ALL_SAVED;
   const currentBudget = isAllSaved ? null : budgetFor(person, occasion);
-  // Gifts marked "not for them" are hidden from results
-  const hiddenUrls = new Set((person.feedback ?? []).map((f) => f.url));
+  // Gifts marked "Less like this" are hidden from results; liked ones are highlighted
+  const hiddenUrls = new Set((person.feedback ?? []).filter((f) => !isLike(f)).map((f) => f.url));
+  const likedUrls = new Set((person.feedback ?? []).filter(isLike).map((f) => f.url));
+  const occasionFeedback = (person.feedback ?? []).filter((f) => f.occasion === occasion);
+  const likeCount = occasionFeedback.filter(isLike).length;
+  const hideCount = occasionFeedback.length - likeCount;
   // "More ideas" leaves out anything already shown in top picks or gift sets
   const shownUrls = new Set([
     ...(active?.picks ?? []).map((p) => p.product.url),
@@ -865,29 +901,61 @@ function PersonProfile() {
                     <AgentPanel stats={active.stats} picks={visiblePicks.length} sets={visibleSets.length} />
                   )}
 
-                  {visiblePicks.length > 0 && (
+                  {(visiblePicks.length > 0 || occasionFeedback.length > 0) && (
                     <section>
-                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">
-                        Top picks
-                        <InfoTip label="About top picks">
-                          The 3 best matches. Every product was checked against {firstName}&apos;s profile, and only
-                          the strongest fits make it here. Tap ♡ to save one, or 👎 Not for them so future searches
-                          learn.
-                        </InfoTip>
-                      </h3>
-                      {active.intro && <p className="mt-1 text-muted">{active.intro}</p>}
-                      <div className="mt-4 grid gap-5 sm:grid-cols-3">
-                        {visiblePicks.map((pk, i) => (
-                          <GiftCard
-                            key={`${pk.product.url}-${i}`}
-                            product={pk.product}
-                            reason={pk.reason}
-                            kept={keptUrls.has(pk.product.url)}
-                            onToggleKeep={toggleKeep}
-                            onNotForThem={notForThem}
-                          />
-                        ))}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">
+                          Top picks
+                          <InfoTip label="How to use top picks">
+                            <span className="block">♡ keeps a gift on {firstName}&apos;s saved list.</span>
+                            <span className="block">More like this helps WrapWise find similar gifts.</span>
+                            <span className="block">Less like this hides it and tells WrapWise why.</span>
+                            <span className="block">Refresh runs a new search using your feedback.</span>
+                          </InfoTip>
+                        </h3>
+                        <button
+                          onClick={() => {
+                            setRequest(FEEDBACK_REQUEST);
+                            runSearch(FEEDBACK_REQUEST);
+                          }}
+                          disabled={step !== null || occasionFeedback.length === 0}
+                          title={occasionFeedback.length === 0 ? "Mark a gift More like this or Less like this first" : undefined}
+                          className="inline-flex items-center gap-2 rounded-full border border-brand px-4 py-1.5 text-meta font-medium text-brand hover:bg-brand/5 disabled:cursor-not-allowed disabled:border-line disabled:text-muted disabled:hover:bg-transparent"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                            <path d="M20 11a8 8 0 0 0-14.7-4.4L4 8" />
+                            <path d="M4 4v4h4" />
+                            <path d="M4 13a8 8 0 0 0 14.7 4.4L20 16" />
+                            <path d="M20 20v-4h-4" />
+                          </svg>
+                          Refresh with my feedback
+                          {occasionFeedback.length > 0 && (
+                            <span className="text-muted">
+                              ({[likeCount ? `${likeCount} liked` : "", hideCount ? `${hideCount} hidden` : ""].filter(Boolean).join(", ")})
+                            </span>
+                          )}
+                        </button>
                       </div>
+                      {active.intro && visiblePicks.length > 0 && <p className="mt-1 text-muted">{active.intro}</p>}
+                      {visiblePicks.length === 0 && (
+                        <p className="mt-2 text-muted">You&apos;ve hidden these picks. Refresh to get new ones based on your feedback.</p>
+                      )}
+                      {visiblePicks.length > 0 && (
+                        <div className="mt-4 grid gap-5 sm:grid-cols-3">
+                          {visiblePicks.map((pk, i) => (
+                            <GiftCard
+                              key={`${pk.product.url}-${i}`}
+                              product={pk.product}
+                              reason={pk.reason}
+                              kept={keptUrls.has(pk.product.url)}
+                              liked={likedUrls.has(pk.product.url)}
+                              onToggleKeep={toggleKeep}
+                              onLike={toggleLike}
+                              onNotForThem={notForThem}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </section>
                   )}
 
@@ -915,7 +983,10 @@ function PersonProfile() {
                                   key={`${p.url}-${j}`}
                                   product={p}
                                   kept={keptUrls.has(p.url)}
+                                  liked={likedUrls.has(p.url)}
                                   onToggleKeep={toggleKeep}
+                                  onLike={toggleLike}
+                                  onNotForThem={notForThem}
                                 />
                               ))}
                             </div>
@@ -950,7 +1021,9 @@ function PersonProfile() {
                             key={`${p.url}-${i}`}
                             product={p}
                             kept={keptUrls.has(p.url)}
+                            liked={likedUrls.has(p.url)}
                             onToggleKeep={toggleKeep}
+                            onLike={toggleLike}
                             onNotForThem={notForThem}
                           />
                         ))}
