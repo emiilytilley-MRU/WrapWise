@@ -312,6 +312,7 @@ function PersonProfile() {
         rush: Boolean(scout.stats?.rush),
         genderFiltered: scout.stats?.genderFiltered ?? 0,
         feedbackFiltered: scout.stats?.feedbackFiltered ?? 0,
+        unavailableFiltered: scout.stats?.unavailableFiltered ?? 0,
         skipped: scout.stats?.skipped,
         reviewed: review.reviewed,
         passed: review.passed,

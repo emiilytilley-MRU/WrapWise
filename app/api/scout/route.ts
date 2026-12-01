@@ -103,6 +103,7 @@ export async function POST(req: Request) {
     // Conditional: "Not for them" feedback becomes firm rules (no more mugs, nothing pricier, ...)
     const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion);
     let feedbackFiltered = 0;
+    let unavailableFiltered = 0; // big-retailer pages that are discontinued or gone
 
     // Conditional: skip products made for a different gender or age group.
     // Checks the title, the store's tags and product type, and the link, not just the title.
@@ -192,7 +193,10 @@ export async function POST(req: Request) {
       needsTavily.map(async ({ idea, k, digital }) => {
         const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
         const query = digital ? idea.idea : rush ? `${idea.idea} in store pickup` : idea.idea;
-        const extra = (await searchTavily(query, domains, 5))
+        // Conditional: big-retailer results are only kept if they're still for sale
+        const found = await searchTavily(query, domains, 5);
+        unavailableFiltered += found.unavailable;
+        const extra = found.products
           .filter(
             (p) =>
               notExcluded(p) &&
@@ -264,6 +268,7 @@ export async function POST(req: Request) {
         rush,
         genderFiltered,
         feedbackFiltered,
+        unavailableFiltered,
         skipped: {
           received: skipped.received.size,
           shown: skipped.shown.size,

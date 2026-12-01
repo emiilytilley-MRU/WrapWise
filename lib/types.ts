@@ -43,6 +43,7 @@ export type SearchStats = {
   rush: boolean;
   genderFiltered: number;
   feedbackFiltered?: number;
+  unavailableFiltered?: number; // big-retailer items skipped because they're no longer for sale
   // Don't-repeat memory: how many products were skipped, and why (older searches don't have this)
   skipped?: { received: number; shown: number; disliked: number };
   reviewed: number;
