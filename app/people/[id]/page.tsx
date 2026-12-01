@@ -140,6 +140,8 @@ function PersonProfile() {
       );
       const fromLink = searchParams.get("occasion");
       setOccasion(fromLink && list.includes(fromLink) ? fromLink : list[0]);
+      // "Add a date" links open the edit form straight away
+      if (searchParams.get("edit") === "1") setEditing(true);
       setSearches(searchRes.data ?? []);
       setKept(keptRes.data ?? []);
     });
