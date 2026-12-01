@@ -125,6 +125,16 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Canada Pooch", domain: "canadapooch.com", category: "pets" },
 ];
 
+// Big Canadian retailers that offer in-store pickup (for the "Pickup option" badge)
+export const PICKUP_RETAILERS = new Set([
+  "bestbuy.ca", "canadiantire.ca", "indigo.ca", "sportchek.ca", "staples.ca", "shoppersdrugmart.ca",
+  "londondrugs.com", "toysrus.ca", "mec.ca", "atmosphere.ca", "petvalu.ca", "simons.ca", "roots.com",
+  "sephora.com", "canadacomputers.com", "memoryexpress.com", "golftown.com", "sportinglife.ca",
+  "runningroom.com", "lululemon.com", "kitchenstuffplus.com", "leevalley.com", "structube.com",
+  "urbanbarn.com", "deserres.ca", "purdys.com", "birks.com", "peoplesjewellers.com", "401games.ca",
+  "aritzia.com", "goldenacre.ca", "campersvillage.com",
+]);
+
 // Group B: big retailers searched with Tavily (uses credits)
 export const TAVILY_RETAILERS: Record<string, string[]> = {
   beauty: ["sephora.com", "shoppersdrugmart.ca", "well.ca"],

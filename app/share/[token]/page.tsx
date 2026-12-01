@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Logo from "@/components/Logo";
 import GiftCard from "@/components/GiftCard";
+import EmptyState from "@/components/EmptyState";
 import CartLoader from "@/components/CartLoader";
 import type { Product } from "@/lib/types";
 
@@ -60,10 +61,11 @@ function SharedPage() {
         )}
 
         {state === "missing" && (
-          <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-            <p className="font-display text-heading">This list isn&apos;t available</p>
-            <p className="mt-2 text-muted">The link may be wrong, or the owner stopped sharing it.</p>
-          </div>
+          <EmptyState
+            icon="link"
+            text="This list isn't available. The link may be wrong, or the owner stopped sharing it."
+            action={{ label: "Go to WrapWise", href: "/" }}
+          />
         )}
 
         {state === "ready" && list && (
@@ -75,7 +77,9 @@ function SharedPage() {
             </p>
 
             {list.gifts.length === 0 && (
-              <p className="mt-10 text-muted">No gifts have been saved to this list yet.</p>
+              <div className="mt-10">
+                <EmptyState icon="gift" text="No gifts have been saved to this list yet. Check back later." />
+              </div>
             )}
 
             {occasions.map((o) => (

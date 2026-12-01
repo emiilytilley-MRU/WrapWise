@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { askGemini } from "@/lib/gemini";
+import { relationshipLabel } from "@/lib/occasions";
 
 export async function POST(req: Request) {
   try {
@@ -13,7 +14,7 @@ export async function POST(req: Request) {
 Suggest other interests this person would probably enjoy, based on what we already know.
 
 Name: ${person.name}
-Relationship to the user: ${person.relationship}
+Relationship to the user: ${relationshipLabel(person.relationship, person.relationship_detail)}
 Age range: ${person.age_range ?? "not given"}
 Current interests: ${current.join(", ") || "none yet"}
 Dislikes: ${person.dislikes ?? "none"}

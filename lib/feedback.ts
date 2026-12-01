@@ -2,6 +2,7 @@
 // instead of only hoping the AI remembers the hint.
 
 type FeedbackLike = {
+  kind?: string;
   url: string;
   title: string;
   reason: string;
@@ -38,7 +39,9 @@ function labelFor(gender: string | null | undefined): string | null {
 }
 
 // Returns a check that says why a product should be skipped (or null to keep it)
-export function feedbackRules(feedback: FeedbackLike[], gender?: string | null, occasion?: string | null) {
+export function feedbackRules(allFeedback: FeedbackLike[], gender?: string | null, occasion?: string | null) {
+  // Only "Less like this" feedback makes rules; "More like this" is a hint for the AI
+  const feedback = allFeedback.filter((f) => f.kind !== "like");
   const blockedTypes = new Set<string>(); // "Already has it", "Too generic"
   const blockedStoreTypes = new Set<string>(); // "Not their style": that store's version of that type
   const genderCheckTypes = new Set<string>(); // "Wrong gender": only allow if clearly made for them

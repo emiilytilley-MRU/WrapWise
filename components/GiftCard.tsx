@@ -10,9 +10,29 @@ type Props = {
   product: Product;
   reason?: string;
   kept?: boolean;
+  liked?: boolean;
   onToggleKeep?: (product: Product) => void;
+  onLike?: (product: Product) => void;
   onNotForThem?: (product: Product, reason: string) => void;
 };
+
+export function ThumbIcon({ down = false, filled = false, className = "" }: { down?: boolean; filled?: boolean; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      className={`${className} ${down ? "rotate-180" : ""}`}
+      aria-hidden="true"
+    >
+      <path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3Z" />
+      <path d="M7 10l4-7a2 2 0 0 1 2.9 2.2L13 9h5.5a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.1 20H7" />
+    </svg>
+  );
+}
 
 // Simple gift-box icon, used when a store doesn't share a product photo
 export function GiftIcon({ className = "" }: { className?: string }) {
@@ -27,7 +47,7 @@ export function GiftIcon({ className = "" }: { className?: string }) {
   );
 }
 
-export default function GiftCard({ product, reason, kept = false, onToggleKeep, onNotForThem }: Props) {
+export default function GiftCard({ product, reason, kept = false, liked = false, onToggleKeep, onLike, onNotForThem }: Props) {
   const [asking, setAsking] = useState(false);
   const price = product.price !== null ? `$${product.price.toFixed(2)}` : "See price on site";
 
@@ -46,6 +66,21 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep, 
           </div>
         )}
       </a>
+
+      {product.fast && (
+        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-meta font-medium text-brand shadow">
+          {product.fast === "digital" ? (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5V20h16V9.5M9.5 20v-5h5v5" />
+            </svg>
+          )}
+          {product.fast === "digital" ? "Digital" : "Pickup option"}
+        </span>
+      )}
 
       {onToggleKeep && (
         <button
@@ -72,20 +107,44 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep, 
         <p className="text-muted">{product.store}</p>
         <p className="font-semibold text-accent">{price}</p>
         {product.shipNote && <p className="text-meta text-muted">⏱ {product.shipNote}</p>}
-        {reason && <p className="mt-2 border-t-2 border-accent/30 pt-2 text-muted">{reason}</p>}
+        {(reason || product.why) && (
+          <p className="mt-2 border-t border-line pt-2 leading-snug">
+            <span className="block font-semibold text-accent">Why this gift</span>
+            <span className="text-muted">{reason || product.why}</span>
+          </p>
+        )}
 
-        {onNotForThem && !asking && (
-          <button
-            onClick={() => setAsking(true)}
-            className="mt-auto self-start pt-3 text-meta text-muted hover:text-ink"
-          >
-            👎 Not for them
-          </button>
+        {(onLike || onNotForThem) && !asking && (
+          <div className="mt-auto flex flex-wrap gap-1.5 pt-3">
+            {onLike && (
+              <button
+                onClick={() => onLike(product)}
+                aria-pressed={liked}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-meta transition ${
+                  liked
+                    ? "border-brand bg-brand/10 font-medium text-brand"
+                    : "border-line text-muted hover:border-brand hover:text-brand"
+                }`}
+              >
+                <ThumbIcon filled={liked} className="h-4 w-4" />
+                More like this
+              </button>
+            )}
+            {onNotForThem && (
+              <button
+                onClick={() => setAsking(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-meta text-muted transition hover:border-accent hover:text-accent"
+              >
+                <ThumbIcon down className="h-4 w-4" />
+                Less like this
+              </button>
+            )}
+          </div>
         )}
         {onNotForThem && asking && (
           <div className="mt-3 rounded-xl bg-paper p-3">
             <p className="text-meta font-medium">
-              What&apos;s wrong with it?
+              Why is it not right?
               <InfoTip label="How feedback is used">
                 Your answer changes future searches. &quot;Already has it&quot; or &quot;Too generic&quot; skips that kind
                 of item, &quot;Not their style&quot; skips that store&apos;s version, &quot;Wrong gender&quot; only allows

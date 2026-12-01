@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
 import { CATEGORY_KEYS } from "@/lib/stores";
+import { detailHint, relationshipLabel } from "@/lib/occasions";
 
 type Idea = {
   interest: string;
@@ -9,6 +10,7 @@ type Idea = {
   storeCategories: string[];
   isElectronics: boolean;
   mustInclude: string[];
+  isDigital: boolean;
 };
 
 export async function POST(req: Request) {
@@ -17,15 +19,33 @@ export async function POST(req: Request) {
     const budgetMax = person.budget ?? 50;
     const request: string = (person.request ?? "").trim();
     const avoid: string[] = Array.isArray(person.avoid) ? person.avoid.slice(0, 15) : [];
-    const feedback = (Array.isArray(person.feedback) ? person.feedback : []) as { title: string; reason: string }[];
+    const received: string[] = Array.isArray(person.received) ? person.received.slice(0, 20) : [];
+    // Conditional: the wish list (things they've said they want) comes first
+    const wishes: string[] = (Array.isArray(person.wishes) ? person.wishes : [])
+      .map((w: { text?: string }) => String(w?.text ?? "").trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    type Fb = { title: string; reason: string; kind?: string; idea?: string };
+    const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as Fb[];
+    const feedback = allFeedback.filter((f) => f.kind !== "like");
+    const liked = allFeedback.filter((f) => f.kind === "like");
 
     // Conditional: time left until the need-by date changes the kind of gifts to plan
     const timing = person.timing as { daysLeft: number; urgency: string; needBy: string } | null;
+    // Conditional: last-minute mode is on automatically when time is short, or when the user turns it on
+    const lastMinute =
+      typeof person.lastMinute === "boolean"
+        ? person.lastMinute
+        : Boolean(timing && (timing.urgency === "rush" || timing.urgency === "late"));
     let timeRule = "";
-    if (timing && (timing.urgency === "rush" || timing.urgency === "late")) {
-      timeRule = `Time: the user needs this gift by ${timing.needBy}, only ${Math.max(0, timing.daysLeft)} days away. Plan gifts that are easy to get quickly in Canada, like things big retailers keep in stock for in-store pickup (Canadian Tire, Indigo, Best Buy, SportChek, Shoppers Drug Mart). Don't suggest personalized, custom-made or made-to-order gifts.`;
-    } else if (timing && timing.urgency === "soon") {
-      timeRule = `Time: the user needs this gift by ${timing.needBy}, about ${timing.daysLeft} days away. Avoid personalized, custom-made or made-to-order gifts.`;
+    if (lastMinute) {
+      const when = timing
+        ? `the user needs this gift by ${timing.needBy}, only ${Math.max(0, timing.daysLeft)} days away`
+        : "the user needs this gift very soon";
+      timeRule = `Time (last-minute mode): ${when}. Plan gifts that are easy to get quickly in Canada, like things big retailers keep in stock for in-store pickup or fast shipping (Canadian Tire, Indigo, Best Buy, SportChek, Shoppers Drug Mart). Don't suggest personalized, custom-made or made-to-order gifts.
+Also include 1 or 2 ideas that can be given instantly and still fit their interests: an e-gift card to a store tied to an interest (for example "Indigo e-gift card" for a reader, "SportChek gift card" for a runner), an online class, or an experience like a class, tasting or tickets. Set isDigital to true for those ideas only.`;
+    } else if (timing && (timing.urgency === "soon" || timing.urgency === "rush" || timing.urgency === "late")) {
+      timeRule = `Time: the user needs this gift by ${timing.needBy}, about ${Math.max(0, timing.daysLeft)} days away. Avoid personalized, custom-made or made-to-order gifts.`;
     }
 
     // Conditional: the relationship sets the gift direction
@@ -39,6 +59,10 @@ export async function POST(req: Request) {
     } else {
       rules = "They're a friend, so fun, casual gifts that match their interests fit well.";
     }
+
+    // Conditional: the specific relationship (Mom, Manager...) fine-tunes the direction
+    const hint = detailHint(person.relationship_detail);
+    if (hint) rules = `${rules} ${hint}`;
 
     // Conditional: gender decides which products are even possible (never women's items for a man)
     let genderRule = "";
@@ -56,22 +80,31 @@ export async function POST(req: Request) {
 Plan specific gift ideas for this person.
 
 Name: ${person.name}
-Relationship: ${person.relationship}
+Relationship: ${relationshipLabel(person.relationship, person.relationship_detail)}
 Age range: ${person.age_range ?? "not given"}
 Gender: ${person.gender ?? "not given"}
 Occasion: ${person.occasion}
 Budget: up to $${budgetMax} CAD
-Interests: ${person.interests ?? "not given"}
+Interests: ${person.interests ?? "not given"}${
+      wishes.length ? `\nWish list (things they said they want or need, TOP PRIORITY): ${wishes.join("; ")}` : ""
+    }
 Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
 ${timeRule}
 ${request ? `What the user wants this time: ${request}` : ""}
-${avoid.length ? `Already suggested or bought before (suggest different things): ${avoid.join("; ")}` : ""}
+${avoid.length ? `Already suggested in earlier searches (suggest different things): ${avoid.join("; ")}` : ""}
+${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
+${liked.length ? `Gifts the user said "More like this" to (plan ideas in the same spirit: similar kind, style or interest, but not the same item): ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}` : ""}
 
 Gift idea rules:
-- Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
-- Every idea must come from an interest listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
+${
+  wishes.length
+    ? `- Start with the wish list: 1 idea for each wish (up to 3 wishes), within the budget. If a wish names a specific product or brand (like "Saje lavender candle"), the idea is that product, with the brand in the idea text: put its product words in searchTerms and its most distinctive product word (like "lavender"), not the brand name, in mustInclude. If a wish is general (like "needs athletic wear"), plan one specific product that meets it and suits their interests. For wish ideas, set "interest" to the wish's exact wording
+`
+    : ""
+}- Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
+- Every idea must come from an interest or wish listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
 - If they have only one or two interests, give 2 or 3 different ideas for each one rather than drifting to unrelated gifts
 - Each idea is a specific, giftable product someone would be excited to unwrap, clearly tied to the interest. Good: "NHL team toque", "running belt for phone and keys", "pour-over coffee kit". Bad: "headband", "water bottle", "hockey puck", "socks"
 - Make every idea suit their age range (an adult never gets kids' products)
@@ -80,6 +113,7 @@ ${genderRule}
 - searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 - isElectronics: true only if the idea is a tech gadget or tech accessory
+- isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
 
 Writing rules for the summary:
@@ -91,7 +125,7 @@ Reply with JSON only, in this exact shape:
 {
   "summary": "the summary",
   "ideas": [
-    { "interest": "hockey", "idea": "NHL team toque", "searchTerms": ["toque", "beanie"], "storeCategories": ["sports", "fashion"], "isElectronics": false, "mustInclude": ["hockey", "nhl"] }
+    { "interest": "hockey", "idea": "NHL team toque", "searchTerms": ["toque", "beanie"], "storeCategories": ["sports", "fashion"], "isElectronics": false, "mustInclude": ["hockey", "nhl"], "isDigital": false }
   ]
 }`;
 
@@ -106,6 +140,7 @@ Reply with JSON only, in this exact shape:
           storeCategories: s.list(s.oneOf(CATEGORY_KEYS), 2),
           isElectronics: s.bool(),
           mustInclude: s.list(s.str()),
+          isDigital: s.bool(),
         }),
         6
       ),
@@ -123,6 +158,7 @@ Reply with JSON only, in this exact shape:
         ),
         isElectronics: Boolean(i.isElectronics),
         mustInclude: Array.isArray(i.mustInclude) ? i.mustInclude.map((w) => String(w).toLowerCase()) : [],
+        isDigital: lastMinute && Boolean(i.isDigital),
       }))
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .slice(0, 6);

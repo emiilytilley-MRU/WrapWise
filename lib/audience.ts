@@ -3,7 +3,8 @@
 // the title ("The Ruby Crew Sweater"), but they almost always tag it ("Women", "gender:female")
 // or put it in the product type ("Womens Tops") or the link (/products/womens-ruby-crew).
 
-export type Audience = { women: boolean; men: boolean; kids: boolean; unisex: boolean };
+// clothing: it's something worn that comes in men's and women's versions (sweater, jeans, shoes...)
+export type Audience = { women: boolean; men: boolean; kids: boolean; unisex: boolean; clothing: boolean };
 
 // Words that say who it's for (English and French, since many Canadian stores are bilingual)
 const WOMEN_WORDS = /\b(women|womens|woman|womans|ladies|lady|ladys|girl|girls|female|femme|femmes|maternity)\b/;
@@ -21,6 +22,11 @@ const MEN_ITEMS =
 
 const KIDS_WORDS =
   /\b(kid|kids|child|children|childrens|toddler|toddlers|baby|babies|infant|infants|newborn|youth|junior|juniors|boy|boys|girl|girls|enfant|enfants|bebe|bébé|ages? \d+|\d+ \d+ ?(mo|months|yrs|years))\b/;
+
+// Clothing and shoes come in men's and women's cuts, so the store must say who it's for.
+// Hats, toques, scarves, mitts and socks are left out because they're usually unisex.
+const CLOTHING =
+  /\b(sweater|sweaters|crewneck|crew neck|cardigan|cardigans|pullover|hoodie|hoodies|sweatshirt|sweatshirts|shirt|shirts|t shirt|tank top|polo|blouse|turtleneck|henley|jacket|jackets|coat|coats|parka|parkas|anorak|vest|vests|blazer|pants|jeans|trousers|chinos|shorts|joggers|sweatpants|leggings|overshirt|shacket|pajama|pajamas|pyjama|pyjamas|robe|swimsuit|swim trunks|underwear|boxers|shoes|sneakers|sneaker|boots|loafers|sandals|slippers|runners)\b/;
 
 const UNISEX_WORDS = /\b(unisex|gender neutral|all genders|non binary)\b/;
 
@@ -63,7 +69,9 @@ export function audienceOf(parts: { title: string; productType?: string; tags?: 
   const unisex = UNISEX_WORDS.test(all) || (women && men);
   const kids = KIDS_WORDS.test(title) || /\b(kid|kids|baby|toddler|youth|enfant|enfants|bebe|bébé)\b/.test(labels);
 
-  return { women, men, kids, unisex };
+  const clothing = CLOTHING.test(title) || CLOTHING.test(clean(parts.productType ?? ""));
+
+  return { women, men, kids, unisex, clothing };
 }
 
 // Says why the product is clearly made for someone other than this person, or null if it fits
@@ -74,6 +82,9 @@ export function wrongAudience(
   if (!a.unisex) {
     if (person.gender === "Man" && a.women) return "gender";
     if (person.gender === "Woman" && a.men) return "gender";
+    // Clothing or shoes the store doesn't label at all could be either cut, so skip it
+    // (a plain "Crewneck Sweater" from a store that sells both is often the women's one)
+    if ((person.gender === "Man" || person.gender === "Woman") && a.clothing && !a.women && !a.men) return "gender";
   }
   // Kids' products are only right for kids (or a baby-related occasion)
   const isChild = person.ageRange === "Under 13";

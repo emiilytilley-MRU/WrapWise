@@ -7,30 +7,24 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import PersonForm, { toPersonRow, type PersonValues } from "@/components/PersonForm";
 import type { Person } from "@/lib/types";
-import { allOccasions } from "@/lib/occasions";
-import { formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
+import { allOccasions, relationshipLabel } from "@/lib/occasions";
+import { inDays, timingFor } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
+import EmptyState from "@/components/EmptyState";
+import ComingUp, { type Upcoming } from "@/components/ComingUp";
 
-type Upcoming = { person: Person; occasion: string; timing: Timing };
 
 // Every occasion with a known date, soonest first
 function upcomingFor(people: Person[]): Upcoming[] {
   const list: Upcoming[] = [];
   for (const person of people) {
-    for (const occasion of allOccasions(person.relationship, person.custom_occasions)) {
+    for (const occasion of allOccasions(person.relationship, person.custom_occasions, person.relationship_detail)) {
       const timing = timingFor(occasion, person.occasion_settings);
       if (timing) list.push({ person, occasion, timing });
     }
   }
   return list.sort((a, b) => a.timing.daysLeft - b.timing.daysLeft);
 }
-
-const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
-  late: { label: "Past your need-by date", className: "bg-red-50 text-red-700" },
-  rush: { label: "Rush", className: "bg-accent text-white" },
-  soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
-  normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
-};
 
 const supabase = createClient();
 
@@ -115,48 +109,20 @@ export default function PeoplePage() {
           </div>
         )}
 
-        {/* Coming up: next occasions across everyone, within 60 days */}
-        {loaded && !showForm && upcomingFor(people).filter((u) => u.timing.daysUntilOccasion <= 60).length > 0 && (
-          <section className="mt-10">
-            <h2 className="font-display text-heading">Coming up</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {upcomingFor(people)
-                .filter((u) => u.timing.daysUntilOccasion <= 60)
-                .slice(0, 6)
-                .map(({ person, occasion, timing }) => (
-                  <Link
-                    key={`${person.id}-${occasion}`}
-                    href={`/people/${person.id}?occasion=${encodeURIComponent(occasion)}`}
-                    className="flex flex-col gap-2 rounded-2xl border border-line bg-white p-5 shadow-sm transition hover:border-brand hover:shadow-md"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-subheading font-semibold">{person.name.split(" ")[0]}&apos;s {occasion}</p>
-                        <p className="text-meta text-muted">
-                          {formatDay(timing.occasionDate)} · {inDays(timing.daysUntilOccasion)}
-                        </p>
-                      </div>
-                      <span className={`whitespace-nowrap rounded-full px-3 py-1 text-meta font-medium ${URGENCY[timing.urgency].className}`}>
-                        {URGENCY[timing.urgency].label}
-                      </span>
-                    </div>
-                    {timing.needBy.getTime() !== timing.occasionDate.getTime() && (
-                      <p className="text-meta text-ink">
-                        Need it by {formatDay(timing.needBy)} ({inDays(timing.daysLeft)})
-                      </p>
-                    )}
-                  </Link>
-                ))}
-            </div>
-          </section>
+        {/* Coming up: the next few occasions across everyone */}
+        {loaded && !showForm && people.length > 0 && (
+          <ComingUp upcoming={upcomingFor(people)} firstPersonId={people[0].id} />
         )}
 
         {loaded && people.length > 0 && !showForm && <h2 className="mt-12 font-display text-heading">Everyone</h2>}
 
         {loaded && people.length === 0 && !showForm && (
-          <div className="mt-10 rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-            <p className="text-subheading font-semibold">No one saved yet</p>
-            <p className="mt-1 text-muted">Add someone you shop for to start finding gifts.</p>
+          <div className="mt-10">
+            <EmptyState
+              icon="people"
+              text="No people yet. Add your first person to start finding gifts."
+              action={{ label: "Add a person", onClick: () => setShowForm(true) }}
+            />
           </div>
         )}
 
@@ -170,7 +136,7 @@ export default function PeoplePage() {
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-subheading font-semibold group-hover:text-brand">{p.name}</h2>
                 <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
-                  {p.relationship}
+                  {relationshipLabel(p.relationship, p.relationship_detail)}
                 </span>
               </div>
               <p className="mt-3 text-meta text-muted">
@@ -206,3 +172,4 @@ export default function PeoplePage() {
     </>
   );
 }
+

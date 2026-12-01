@@ -7,19 +7,22 @@ import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/components/AppHeader";
 import GiftCard, { GiftIcon } from "@/components/GiftCard";
 import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/components/PersonForm";
-import { allOccasions } from "@/lib/occasions";
+import { allOccasions, relationshipLabel } from "@/lib/occasions";
 import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
+import EmptyState from "@/components/EmptyState";
 import InfoTip from "@/components/InfoTip";
 
 const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
   late: { label: "Past your need-by date", className: "bg-red-50 text-red-700" },
-  rush: { label: "Rush: favouring in-store pickup", className: "bg-accent text-white" },
+  rush: { label: "Short on time", className: "bg-accent text-white" },
   soon: { label: "Order this week", className: "bg-accent/15 text-accent" },
   normal: { label: "Plenty of time", className: "bg-brand/10 text-brand" },
 };
-import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats } from "@/lib/types";
+import { isLike } from "@/lib/types";
+import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats, Wish, WrapIdea } from "@/lib/types";
 import AgentPanel from "@/components/AgentPanel";
+import { WrapIdeas, WrappingSettings, budgetSplit } from "@/components/Wrapping";
 import ShareButton from "@/components/ShareButton";
 import ShareDialog from "@/components/ShareDialog";
 
@@ -38,14 +41,23 @@ const REFINES = [
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
-type Step = "plan" | "scout" | "curate" | "save";
+// What "Refresh with my feedback" asks the agents for
+const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
+
+type Step = "plan" | "scout" | "curate" | "wrap" | "save";
 
 const STEPS: { key: Step; label: string }[] = [
   { key: "plan", label: "Planning gift ideas" },
   { key: "scout", label: "Searching Canadian stores" },
   { key: "curate", label: "Reviewing and picking favourites" },
+  { key: "wrap", label: "Styling wrap ideas" },
   { key: "save", label: "Saving results" },
 ];
+
+// The wrapping allowance for an occasion ($), or 0 when wrapping is off
+function wrapFor(person: Person, occasion: string): number {
+  return person.occasion_settings?.[occasion]?.wrap ?? 0;
+}
 
 async function postJSON(url: string, body: unknown) {
   const res = await fetch(url, {
@@ -56,6 +68,16 @@ async function postJSON(url: string, body: unknown) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? "Something went wrong");
   return data;
+}
+
+// "Skipped 3 gifts they've already received · 5 shown in earlier searches"
+function skippedNote(sk: { received: number; shown: number; disliked: number }) {
+  const parts = [
+    sk.received > 0 ? `${sk.received} gift${sk.received === 1 ? "" : "s"} they've already received` : "",
+    sk.shown > 0 ? `${sk.shown} shown in earlier searches` : "",
+    sk.disliked > 0 ? `${sk.disliked} like ones you marked Less like this` : "",
+  ].filter(Boolean);
+  return parts.length ? `Skipped ${parts.join(" · ")}` : "";
 }
 
 function formatDate(iso: string) {
@@ -95,7 +117,12 @@ function PersonProfile() {
   const [sharing, setSharing] = useState(false);
   const [suggestions, setSuggestions] = useState<{ interest: string; because: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
+  const [wishDraft, setWishDraft] = useState("");
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  // Last-minute mode: null = automatic (on when the need-by date is close), or the user's choice
+  const [lastMinuteChoice, setLastMinuteChoice] = useState<boolean | null>(null);
+  // "Now" for the spending tracker, read once so the page renders the same way each time
+  const [now] = useState(() => Date.now());
 
   // Load the person, their saved searches and kept gifts
   useEffect(() => {
@@ -117,9 +144,15 @@ function PersonProfile() {
         return;
       }
       setPerson(personRes.data);
-      const list = allOccasions(personRes.data.relationship, personRes.data.custom_occasions);
+      const list = allOccasions(
+        personRes.data.relationship,
+        personRes.data.custom_occasions,
+        personRes.data.relationship_detail
+      );
       const fromLink = searchParams.get("occasion");
       setOccasion(fromLink && list.includes(fromLink) ? fromLink : list[0]);
+      // "Add a date" links open the edit form straight away
+      if (searchParams.get("edit") === "1") setEditing(true);
       setSearches(searchRes.data ?? []);
       setKept(keptRes.data ?? []);
     });
@@ -133,6 +166,7 @@ function PersonProfile() {
   function switchOccasion(o: string) {
     setOccasion(o);
     setBudgetDraft(null);
+    setLastMinuteChoice(null);
     setActiveSearchId(null);
     setRequest("");
     setError("");
@@ -156,7 +190,7 @@ function PersonProfile() {
     setPerson(data);
     setEditing(false);
     // If the relationship changed, the occasion list may have changed too
-    const list = allOccasions(data.relationship, data.custom_occasions);
+    const list = allOccasions(data.relationship, data.custom_occasions, data.relationship_detail);
     if (occasion !== ALL_SAVED && !list.includes(occasion)) switchOccasion(list[0]);
   }
 
@@ -173,17 +207,46 @@ function PersonProfile() {
       ...(s.bundles ?? []).flatMap((b) => b.items),
       ...(s.sets ?? []).flatMap((set) => set.items),
     ]);
-    // Also skip anything already bought (any occasion) or marked "not for them"
-    const bought = kept.filter((k) => k.bought).map((k) => k.product);
-    const disliked = person.feedback ?? [];
-    const excludeUrls = [
-      ...new Set([...seenProducts.map((p) => p.url), ...bought.map((p) => p.url), ...disliked.map((f) => f.url)]),
-    ];
-    const avoid = [...new Set([...bought.map((p) => p.title), ...seenProducts.map((p) => p.title)])].slice(0, 15);
+    // Gifts they've already received: bought for any occasion, or kept for them in a past year
+    const receivedProducts = kept
+      .filter((k) => k.bought || now - new Date(k.created_at).getTime() > YEAR_MS)
+      .map((k) => k.product);
+    // Also skip anything marked "Less like this"
+    const disliked = (person.feedback ?? []).filter((f) => !isLike(f));
+    const skip = {
+      received: [...new Set(receivedProducts.map((p) => p.url))],
+      receivedItems: receivedProducts.map((p) => ({ title: p.title, url: p.url, store: p.store })),
+      shown: [...new Set(seenProducts.map((p) => p.url))],
+      disliked: [...new Set(disliked.map((f) => f.url))],
+    };
+    const avoid = [...new Set(seenProducts.map((p) => p.title))].slice(0, 15);
+    const received = [...new Set(receivedProducts.map((p) => p.title))].slice(0, 20);
     // Conditional: how much time is left changes what the agents look for
     const t = timingFor(occasion, person.occasion_settings);
     const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
-    const searchPerson = { ...person, budget: budgetFor(person, occasion), occasion, request: requestText, timing };
+    const lastMinute = lastMinuteChoice ?? (t?.urgency === "rush" || t?.urgency === "late");
+    // Conditional: with wrapping on, the gift budget is the budget minus the wrap allowance,
+    // so the gift plus wrapping never goes over the budget
+    const fullBudget = budgetFor(person, occasion);
+    const wrapAllowance = wrapFor(person, occasion);
+    if (wrapAllowance > 0 && (fullBudget === null || fullBudget - wrapAllowance < 5)) {
+      setError(
+        fullBudget === null
+          ? "Set a budget for this occasion to include wrapping, or turn wrapping off."
+          : "The wrap allowance leaves too little for the gift. Pick a smaller allowance or raise the budget."
+      );
+      return;
+    }
+    const giftBudget = wrapAllowance > 0 && fullBudget !== null ? fullBudget - wrapAllowance : fullBudget;
+    const searchPerson = {
+      ...person,
+      budget: giftBudget,
+      occasion,
+      request: requestText,
+      timing,
+      received,
+      lastMinute,
+    };
 
     try {
       // Agent 1: Profiler
@@ -194,12 +257,13 @@ function PersonProfile() {
       setStep("scout");
       const scout = await postJSON("/api/scout", {
         plan,
-        excludeUrls,
+        skip,
         timing,
+        lastMinute,
         gender: person.gender,
         ageRange: person.age_range,
         occasion,
-        feedback: disliked,
+        feedback: person.feedback ?? [],
       });
       let products: Product[] = scout.products ?? [];
       const extras: Product[] = scout.extras ?? [];
@@ -224,6 +288,23 @@ function PersonProfile() {
         }
       }
 
+      // Agent 5: Wrap Stylist (only when wrapping is on). If it fails, the gifts are still saved.
+      let wraps: WrapIdea[] = [];
+      if (wrapAllowance > 0 && picks.length > 0) {
+        setStep("wrap");
+        try {
+          const styled = await postJSON("/api/wrap", {
+            person: searchPerson,
+            picks: picks.map((pk) => pk.product),
+            allowance: wrapAllowance,
+            lastMinute,
+          });
+          wraps = styled.wraps ?? [];
+        } catch {
+          wraps = [];
+        }
+      }
+
       const stats: SearchStats = {
         ideas: (plan.ideas ?? []).map((i) => i.idea),
         storesSearched: scout.stats?.storesSearched ?? 0,
@@ -232,6 +313,8 @@ function PersonProfile() {
         rush: Boolean(scout.stats?.rush),
         genderFiltered: scout.stats?.genderFiltered ?? 0,
         feedbackFiltered: scout.stats?.feedbackFiltered ?? 0,
+        unavailableFiltered: scout.stats?.unavailableFiltered ?? 0,
+        skipped: scout.stats?.skipped,
         reviewed: review.reviewed,
         passed: review.passed,
         removedExamples: review.removedExamples,
@@ -253,6 +336,8 @@ function PersonProfile() {
           products,
           bundles: [],
           stats,
+          // Only sent with wrapping on, so searches without wrapping work even before the new columns exist
+          ...(wrapAllowance > 0 ? { wrap_allowance: wrapAllowance, wraps } : {}),
         })
         .select()
         .single();
@@ -275,6 +360,25 @@ function PersonProfile() {
   }
 
   // Save a budget for just this occasion, right from the search box
+  // Turn wrapping on/off for this occasion (0 = off), saved on the person
+  async function saveWrap(amount: number) {
+    if (!person) return;
+    const settings = { ...(person.occasion_settings ?? {}) };
+    const { wrap: _oldWrap, ...rest } = settings[occasion] ?? {};
+    void _oldWrap;
+    const entry = amount > 0 ? { ...rest, wrap: amount } : rest;
+    const next = Object.fromEntries(Object.entries(settings).filter(([o]) => o !== occasion));
+    if (Object.keys(entry).length > 0) next[occasion] = entry;
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ occasion_settings: next })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) setError(updateError.message);
+    else setPerson(data);
+  }
+
   async function saveOccasionBudget() {
     if (!person || budgetDraft === null) return;
     const amount = Number(budgetDraft);
@@ -307,20 +411,11 @@ function PersonProfile() {
     else setKept((prev) => prev.map((x) => (x.id === k.id ? data : x)));
   }
 
-  // Save "not for them" feedback to the profile so future searches learn from it
-  async function notForThem(product: Product, reason: string) {
+  // Save feedback on the person's profile (replacing any earlier feedback on the same gift)
+  async function saveFeedback(product: Product, entry: Feedback | null) {
     if (!person) return;
-    const entry: Feedback = {
-      url: product.url,
-      title: product.title,
-      reason,
-      occasion,
-      at: new Date().toISOString(),
-      // Saved so future searches can skip similar products from this store or price
-      store: product.store,
-      price: product.price,
-    };
-    const feedback = [...(person.feedback ?? []).filter((f) => f.url !== product.url), entry].slice(-40);
+    const rest = (person.feedback ?? []).filter((f) => f.url !== product.url);
+    const feedback = (entry ? [...rest, entry] : rest).slice(-40);
     const { data, error: updateError } = await supabase
       .from("people")
       .update({ feedback })
@@ -329,6 +424,43 @@ function PersonProfile() {
       .single();
     if (updateError) setError(updateError.message);
     else setPerson(data);
+  }
+
+  // "More like this": tap again to undo
+  async function toggleLike(product: Product) {
+    const already = (person?.feedback ?? []).some((f) => f.url === product.url && isLike(f));
+    await saveFeedback(
+      product,
+      already
+        ? null
+        : {
+            kind: "like",
+            url: product.url,
+            title: product.title,
+            reason: "More like this",
+            occasion,
+            at: new Date().toISOString(),
+            store: product.store,
+            price: product.price,
+            idea: product.idea,
+          }
+    );
+  }
+
+  // "Less like this", with a reason, so future searches learn from it
+  async function notForThem(product: Product, reason: string) {
+    await saveFeedback(product, {
+      kind: "dislike",
+      url: product.url,
+      title: product.title,
+      reason,
+      occasion,
+      at: new Date().toISOString(),
+      // Saved so future searches can skip similar products from this store or price
+      store: product.store,
+      price: product.price,
+      idea: product.idea,
+    });
   }
 
   async function removeKept(keptId: string) {
@@ -350,6 +482,8 @@ function PersonProfile() {
       price: product.price,
       url: product.url,
       image: product.image,
+      ...(product.why ? { why: product.why } : {}),
+      ...(product.fast ? { fast: product.fast } : {}),
     };
     const { data, error: keepError } = await supabase
       .from("kept_gifts")
@@ -358,6 +492,35 @@ function PersonProfile() {
       .single();
     if (keepError) setError(keepError.message);
     else setKept((prev) => [data, ...prev]);
+  }
+
+  // Wish list: saved on the person so every future search sees it
+  async function saveWishes(wishes: Wish[]) {
+    if (!person) return;
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ wishes })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) setProfileError(updateError.message);
+    else setPerson(data);
+  }
+
+  async function addWish() {
+    const text = wishDraft.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!text || !person) return;
+    const current = person.wishes ?? [];
+    if (current.some((w) => w.text.toLowerCase() === text.toLowerCase())) {
+      setWishDraft("");
+      return;
+    }
+    setWishDraft("");
+    await saveWishes([...current, { id: crypto.randomUUID(), text, at: new Date().toISOString() }].slice(-20));
+  }
+
+  async function removeWish(id: string) {
+    await saveWishes((person?.wishes ?? []).filter((w) => w.id !== id));
   }
 
   // Ask Gemini for related interests the person may also like
@@ -407,10 +570,11 @@ function PersonProfile() {
       <>
         <AppHeader email={email} />
         <main className="mx-auto w-full max-w-6xl px-6 py-10">
-          <p className="text-subheading font-semibold">We couldn&apos;t find that person.</p>
-          <Link href="/people" className="mt-2 inline-block text-brand">
-            ← Back to My People
-          </Link>
+          <EmptyState
+            icon="people"
+            text="We couldn't find that person. They may have been deleted."
+            action={{ label: "Back to My People", href: "/people" }}
+          />
         </main>
       </>
     );
@@ -428,25 +592,34 @@ function PersonProfile() {
   }
 
   const firstName = person.name.split(" ")[0];
-  const occasions = allOccasions(person.relationship, person.custom_occasions);
+  const occasions = allOccasions(person.relationship, person.custom_occasions, person.relationship_detail);
   const interestList = splitList(person.interests);
   const dislikeList = splitList(person.dislikes);
   const isAllSaved = occasion === ALL_SAVED;
   const currentBudget = isAllSaved ? null : budgetFor(person, occasion);
-  // Gifts marked "not for them" are hidden from results
-  const hiddenUrls = new Set((person.feedback ?? []).map((f) => f.url));
+  // Gifts marked "Less like this" are hidden from results; liked ones are highlighted
+  const hiddenUrls = new Set((person.feedback ?? []).filter((f) => !isLike(f)).map((f) => f.url));
+  const likedUrls = new Set((person.feedback ?? []).filter(isLike).map((f) => f.url));
+  const occasionFeedback = (person.feedback ?? []).filter((f) => f.occasion === occasion);
+  const likeCount = occasionFeedback.filter(isLike).length;
+  const hideCount = occasionFeedback.length - likeCount;
   // "More ideas" leaves out anything already shown in top picks or gift sets
   const shownUrls = new Set([
     ...(active?.picks ?? []).map((p) => p.product.url),
     ...(active?.sets ?? []).flatMap((set) => set.items.map((p) => p.url)),
   ]);
   const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
-  const stepIndex = step ? STEPS.findIndex((s) => s.key === step) : -1;
+  const currentWrap = isAllSaved ? 0 : wrapFor(person, occasion);
+  // The wrap step only shows when wrapping is on
+  const steps = STEPS.filter((s) => s.key !== "wrap" || currentWrap > 0);
+  const stepIndex = step ? steps.findIndex((s) => s.key === step) : -1;
   const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
+  const autoLastMinute = currentTiming?.urgency === "rush" || currentTiming?.urgency === "late";
+  const lastMinuteOn = lastMinuteChoice ?? autoLastMinute;
   const visiblePicks = (active?.picks ?? []).filter((p) => !hiddenUrls.has(p.product.url));
   const visibleSets = (active?.sets ?? []).filter((set) => set.items.every((p) => !hiddenUrls.has(p.url)));
   const spent = occasionKept
-    .filter((k) => k.bought && k.bought_at && Date.now() - new Date(k.bought_at).getTime() < YEAR_MS)
+    .filter((k) => k.bought && k.bought_at && now - new Date(k.bought_at).getTime() < YEAR_MS)
     .reduce((sum, k) => sum + (k.product.price ?? 0), 0);
 
   // Download a calendar reminder for one week before the need-by date
@@ -500,7 +673,7 @@ function PersonProfile() {
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="font-display text-title">{person.name}</h1>
                 <span className="rounded-full bg-brand/10 px-3 py-1 text-meta font-medium text-brand">
-                  {person.relationship}
+                  {relationshipLabel(person.relationship, person.relationship_detail)}
                 </span>
                 {person.gender && (
                   <span className="rounded-full border border-line px-3 py-1 text-meta text-muted">{person.gender}</span>
@@ -540,7 +713,11 @@ function PersonProfile() {
               <div>
                 <p className="font-medium text-muted">Interests</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {interestList.length === 0 && <span className="text-muted">None yet</span>}
+                  {interestList.length === 0 && (
+                    <button onClick={openEdit} className="font-medium text-brand hover:underline">
+                      + Add interests
+                    </button>
+                  )}
                   {interestList.map((i) => (
                     <span key={i} className="rounded-full bg-cream px-3 py-1 text-ink">
                       {i}
@@ -559,6 +736,58 @@ function PersonProfile() {
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* Wish list: things they've mentioned wanting */}
+            <div className="mt-6 border-t border-line pt-5 text-meta">
+              <p className="flex items-center gap-2 font-semibold">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="h-4 w-4 text-accent" aria-hidden="true">
+                  <path d="m12 3 2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.3l-5.4 2.9 1.2-5.9L3.4 9.2l6-.7L12 3Z" />
+                </svg>
+                Wish list
+                <InfoTip label="About the wish list">
+                  Save anything {firstName} mentions wanting, even months early. It can be general (&quot;needs athletic
+                  wear&quot;) or specific (&quot;Saje lavender candle&quot;). Every gift search looks for these first.
+                </InfoTip>
+              </p>
+              {(person.wishes ?? []).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(person.wishes ?? []).map((w) => (
+                    <span key={w.id} className="inline-flex items-center gap-1 rounded-full bg-accent/10 py-1 pl-3 pr-1.5 text-ink">
+                      {w.text}
+                      <button
+                        onClick={() => removeWish(w.id)}
+                        aria-label={`Remove ${w.text}`}
+                        className="flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-white hover:text-red-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addWish();
+                }}
+                className="mt-2 flex gap-2"
+              >
+                <input
+                  value={wishDraft}
+                  onChange={(e) => setWishDraft(e.target.value)}
+                  maxLength={120}
+                  placeholder={`Add a wish, e.g. "running shoes"`}
+                  className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-1.5 outline-none focus:border-brand"
+                />
+                <button
+                  type="submit"
+                  disabled={!wishDraft.trim()}
+                  className="shrink-0 rounded-full border border-accent px-4 py-1.5 font-medium text-accent hover:bg-accent/5 disabled:opacity-50"
+                >
+                  Add
+                </button>
+              </form>
             </div>
 
             {/* Suggested interests */}
@@ -649,10 +878,11 @@ function PersonProfile() {
               </div>
             )}
             {kept.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-                <p className="text-subheading font-semibold">No saved gifts yet</p>
-                <p className="mt-1 text-muted">Tap ♡ on any gift in an occasion tab to save it here.</p>
-              </div>
+              <EmptyState
+                icon="heart"
+                text={`No saved gifts for ${firstName} yet. Tap ♡ on any gift to keep it here.`}
+                action={{ label: "Find gifts", onClick: () => switchOccasion(occasions[0]) }}
+              />
             )}
             {keptOccasions.map((o) => {
               const items = kept.filter((k) => k.occasion === o);
@@ -696,7 +926,9 @@ function PersonProfile() {
                   </h2>
                   {budgetDraft === null ? (
                     <p className="text-meta text-muted">
-                      Budget: {currentBudget !== null ? `up to $${currentBudget}` : "not set"}
+                      {currentBudget !== null && currentWrap > 0 && currentBudget - currentWrap >= 5
+                        ? budgetSplit(currentBudget, currentWrap)
+                        : `Budget: ${currentBudget !== null ? `up to $${currentBudget}` : "not set"}`}
                       <button
                         onClick={() => setBudgetDraft(String(person.occasion_budgets?.[occasion] ?? currentBudget ?? ""))}
                         className="ml-2 font-medium text-brand underline-offset-2 hover:underline"
@@ -776,6 +1008,63 @@ function PersonProfile() {
                   </p>
                 )}
 
+                {/* Last-minute mode switch */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-meta">
+                    <span className="font-medium">Last-minute mode</span>
+                    <InfoTip label="About last-minute mode">
+                      For when you need a gift fast. WrapWise favours big Canadian stores with in-store pickup or fast
+                      shipping, skips made-to-order gifts, and also suggests gift cards, classes and experiences that
+                      fit their interests. It turns on by itself when your need-by date is close, and you can switch it
+                      on or off anytime.
+                    </InfoTip>
+                    <span className="block text-muted">
+                      {lastMinuteChoice === null
+                        ? autoLastMinute
+                          ? "On automatically: the date is close."
+                          : "Off. Turn it on if you need a gift fast."
+                        : lastMinuteChoice
+                          ? "On (your choice)."
+                          : "Off (your choice)."}
+                      {lastMinuteChoice !== null && (
+                        <button
+                          onClick={() => setLastMinuteChoice(null)}
+                          className="ml-2 font-medium text-brand hover:underline"
+                        >
+                          Use automatic
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={lastMinuteOn}
+                    aria-label="Last-minute mode"
+                    onClick={() => setLastMinuteChoice(!lastMinuteOn)}
+                    disabled={step !== null}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${
+                      lastMinuteOn ? "bg-accent" : "bg-line"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                        lastMinuteOn ? "left-[1.375rem]" : "left-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+                {lastMinuteOn && (
+                  <p className="mt-3 flex items-center gap-2 rounded-xl bg-accent/10 px-3 py-2 text-meta text-accent">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0" aria-hidden="true">
+                      <circle cx="12" cy="13" r="8" />
+                      <path d="M12 9v4l2.5 2M9 2h6" />
+                    </svg>
+                    <span>
+                      <span className="font-semibold">Last-minute mode:</span> favouring gifts you can get in time
+                    </span>
+                  </p>
+                )}
+
                 {active && (
                   <div className="mt-5">
                     <p className="text-meta font-medium">
@@ -831,7 +1120,7 @@ function PersonProfile() {
                   <div className="mt-6 flex flex-col items-center gap-4 rounded-xl bg-paper py-6 sm:flex-row sm:justify-center sm:gap-10">
                     <CartLoader size={110} />
                     <ol className="space-y-1.5 text-meta">
-                      {STEPS.map((s, i) => (
+                      {steps.map((s, i) => (
                         <li key={s.key} className={i <= stepIndex ? "text-ink" : "text-muted/60"}>
                           <span className="mr-2 inline-block w-4 text-accent">
                             {i < stepIndex ? "✓" : i === stepIndex ? "•" : ""}
@@ -845,46 +1134,96 @@ function PersonProfile() {
                 )}
 
                 {error && <p className="mt-4 text-meta text-red-600">{error}</p>}
+
+                <WrappingSettings
+                  allowance={currentWrap}
+                  budget={currentBudget}
+                  disabled={step !== null}
+                  onChange={saveWrap}
+                />
               </section>
 
               {!active && !step && (
-                <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
-                  <p className="text-subheading font-semibold">No {occasion} ideas yet</p>
-                  <p className="mt-1 text-muted">Click Find gifts to get personalized picks for {firstName}.</p>
-                </div>
+                <EmptyState
+                  icon="search"
+                  text={`No ${occasion} ideas for ${firstName} yet. WrapWise will plan ideas from their interests.`}
+                  action={{ label: "Find gifts", onClick: () => runSearch(), disabled: step !== null }}
+                />
               )}
 
               {active && (
                 <>
                   {active.plan?.summary && <p className="rounded-2xl bg-brand/5 p-5 text-ink">{active.plan.summary}</p>}
 
+                  {active.stats?.skipped && skippedNote(active.stats.skipped) && (
+                    <p className="-mt-4 flex items-center gap-2 px-1 text-meta text-muted">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="h-4 w-4 shrink-0 text-accent" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+                      </svg>
+                      {skippedNote(active.stats.skipped)}
+                    </p>
+                  )}
+
                   {active.stats && (
                     <AgentPanel stats={active.stats} picks={visiblePicks.length} sets={visibleSets.length} />
                   )}
 
-                  {visiblePicks.length > 0 && (
+                  {(visiblePicks.length > 0 || occasionFeedback.length > 0) && (
                     <section>
-                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">
-                        Top picks
-                        <InfoTip label="About top picks">
-                          The 3 best matches. Every product was checked against {firstName}&apos;s profile, and only
-                          the strongest fits make it here. Tap ♡ to save one, or 👎 Not for them so future searches
-                          learn.
-                        </InfoTip>
-                      </h3>
-                      {active.intro && <p className="mt-1 text-muted">{active.intro}</p>}
-                      <div className="mt-4 grid gap-5 sm:grid-cols-3">
-                        {visiblePicks.map((pk, i) => (
-                          <GiftCard
-                            key={`${pk.product.url}-${i}`}
-                            product={pk.product}
-                            reason={pk.reason}
-                            kept={keptUrls.has(pk.product.url)}
-                            onToggleKeep={toggleKeep}
-                            onNotForThem={notForThem}
-                          />
-                        ))}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">
+                          Top picks
+                          <InfoTip label="How to use top picks">
+                            <span className="block">♡ keeps a gift on {firstName}&apos;s saved list.</span>
+                            <span className="block">More like this helps WrapWise find similar gifts.</span>
+                            <span className="block">Less like this hides it and tells WrapWise why.</span>
+                            <span className="block">Refresh runs a new search using your feedback.</span>
+                          </InfoTip>
+                        </h3>
+                        <button
+                          onClick={() => {
+                            setRequest(FEEDBACK_REQUEST);
+                            runSearch(FEEDBACK_REQUEST);
+                          }}
+                          disabled={step !== null || occasionFeedback.length === 0}
+                          title={occasionFeedback.length === 0 ? "Mark a gift More like this or Less like this first" : undefined}
+                          className="inline-flex items-center gap-2 rounded-full border border-brand px-4 py-1.5 text-meta font-medium text-brand hover:bg-brand/5 disabled:cursor-not-allowed disabled:border-line disabled:text-muted disabled:hover:bg-transparent"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                            <path d="M20 11a8 8 0 0 0-14.7-4.4L4 8" />
+                            <path d="M4 4v4h4" />
+                            <path d="M4 13a8 8 0 0 0 14.7 4.4L20 16" />
+                            <path d="M20 20v-4h-4" />
+                          </svg>
+                          Refresh with my feedback
+                          {occasionFeedback.length > 0 && (
+                            <span className="text-muted">
+                              ({[likeCount ? `${likeCount} liked` : "", hideCount ? `${hideCount} hidden` : ""].filter(Boolean).join(", ")})
+                            </span>
+                          )}
+                        </button>
                       </div>
+                      {active.intro && visiblePicks.length > 0 && <p className="mt-1 text-muted">{active.intro}</p>}
+                      {visiblePicks.length === 0 && (
+                        <p className="mt-2 text-muted">You&apos;ve hidden these picks. Refresh to get new ones based on your feedback.</p>
+                      )}
+                      {visiblePicks.length > 0 && (
+                        <div className="mt-4 grid gap-5 sm:grid-cols-3">
+                          {visiblePicks.map((pk, i) => (
+                            <GiftCard
+                              key={`${pk.product.url}-${i}`}
+                              product={pk.product}
+                              reason={pk.reason}
+                              kept={keptUrls.has(pk.product.url)}
+                              liked={likedUrls.has(pk.product.url)}
+                              onToggleKeep={toggleKeep}
+                              onLike={toggleLike}
+                              onNotForThem={notForThem}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </section>
                   )}
 
@@ -897,7 +1236,7 @@ function PersonProfile() {
                           budget. Good when no single item feels like enough.
                         </InfoTip>
                       </h3>
-                      <p className="mt-1 text-muted">Gifts that go together, each under ${currentBudget ?? active.plan?.budgetMax} total.</p>
+                      <p className="mt-1 text-muted">Gifts that go together, each under ${active.plan?.budgetMax ?? currentBudget} total.</p>
                       <div className="mt-4 space-y-6">
                         {visibleSets.map((set, i) => (
                           <div key={`${set.theme}-${i}`} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
@@ -912,7 +1251,10 @@ function PersonProfile() {
                                   key={`${p.url}-${j}`}
                                   product={p}
                                   kept={keptUrls.has(p.url)}
+                                  liked={likedUrls.has(p.url)}
                                   onToggleKeep={toggleKeep}
+                                  onLike={toggleLike}
+                                  onNotForThem={notForThem}
                                 />
                               ))}
                             </div>
@@ -947,7 +1289,9 @@ function PersonProfile() {
                             key={`${p.url}-${i}`}
                             product={p}
                             kept={keptUrls.has(p.url)}
+                            liked={likedUrls.has(p.url)}
                             onToggleKeep={toggleKeep}
+                            onLike={toggleLike}
                             onNotForThem={notForThem}
                           />
                         ))}
@@ -956,8 +1300,20 @@ function PersonProfile() {
                   )}
 
                   {visiblePicks.length === 0 && moreIdeas.length === 0 && (
-                    <p className="text-muted">No strong matches this time. Try adding more interests or a different request.</p>
+                    <EmptyState
+                      icon="gift"
+                      text="No strong matches this time. More specific interests usually help."
+                      action={{ label: "Edit interests", onClick: openEdit }}
+                    />
                   )}
+
+                  {/* Wrap ideas: a small extra, collapsed at the very bottom */}
+                  {active.wraps && active.wrap_allowance ? (
+                    <WrapIdeas
+                      wraps={active.wraps.filter((w) => !hiddenUrls.has(w.url))}
+                      allowance={active.wrap_allowance}
+                    />
+                  ) : null}
                 </>
               )}
             </div>
@@ -999,7 +1355,14 @@ function PersonProfile() {
                   )}
                 </div>
                 {occasionKept.length === 0 ? (
-                  <p className="mt-2 text-meta text-muted">Tap ♡ on any gift to save it here.</p>
+                  <div className="mt-3">
+                    <EmptyState
+                      compact
+                      icon="heart"
+                      text={`Nothing saved for ${occasion} yet. Tap ♡ on a gift to keep it here.`}
+                      action={active ? undefined : { label: "Find gifts", onClick: () => runSearch(), disabled: step !== null }}
+                    />
+                  </div>
                 ) : (
                   <ul className="mt-3 space-y-3">
                     {occasionKept.map((k) => (
@@ -1054,7 +1417,9 @@ function PersonProfile() {
                   </InfoTip>
                 </h3>
                 {occasionSearches.length === 0 ? (
-                  <p className="mt-2 text-meta text-muted">No searches for {occasion} yet.</p>
+                  <div className="mt-3">
+                    <EmptyState compact icon="history" text={`No searches for ${occasion} yet. Past results will be listed here.`} />
+                  </div>
                 ) : (
                   <ul className="mt-3 space-y-2">
                     {occasionSearches.map((s) => {

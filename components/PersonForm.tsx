@@ -3,13 +3,14 @@
 import { useState } from "react";
 import ChipInput from "@/components/ChipInput";
 import InfoTip from "@/components/InfoTip";
-import { AGE_RANGES, GENDERS, RELATIONSHIPS, allOccasions } from "@/lib/occasions";
+import { AGE_RANGES, GENDERS, RELATIONSHIPS, allOccasions, detailsFor } from "@/lib/occasions";
 import { formatDay, isHoliday, isYearly, nextOccasionDate } from "@/lib/dates";
 import type { Person } from "@/lib/types";
 
 export type PersonValues = {
   name: string;
   relationship: string;
+  relationship_detail: string;
   age_range: string;
   gender: string;
   budget: string;
@@ -19,6 +20,7 @@ export type PersonValues = {
   occasion_dates: Record<string, string>;
   occasion_lead: Record<string, string>;
   occasion_yearly: Record<string, boolean>;
+  occasion_wrap: Record<string, number>; // set from the profile page, kept as-is here
   custom_occasions: string[];
 };
 
@@ -35,7 +37,9 @@ export function valuesFromPerson(p: Person): PersonValues {
   const dates: Record<string, string> = {};
   const lead: Record<string, string> = {};
   const yearly: Record<string, boolean> = {};
+  const wrap: Record<string, number> = {};
   for (const [k, v] of Object.entries(p.occasion_settings ?? {})) {
+    if (v.wrap) wrap[k] = v.wrap;
     if (v.date) dates[k] = v.date;
     if (v.leadDays !== undefined) lead[k] = String(v.leadDays);
     if (v.yearly) yearly[k] = true;
@@ -43,6 +47,7 @@ export function valuesFromPerson(p: Person): PersonValues {
   return {
     name: p.name,
     relationship: p.relationship,
+    relationship_detail: p.relationship_detail ?? "",
     age_range: p.age_range ?? "",
     gender: p.gender ?? "",
     budget: p.budget !== null ? String(p.budget) : "",
@@ -52,23 +57,25 @@ export function valuesFromPerson(p: Person): PersonValues {
     occasion_dates: dates,
     occasion_lead: lead,
     occasion_yearly: yearly,
+    occasion_wrap: wrap,
     custom_occasions: p.custom_occasions ?? [],
   };
 }
 
 // Turns the form into the shape the database expects
 export function toPersonRow(v: PersonValues) {
-  const all = allOccasions(v.relationship, v.custom_occasions);
+  const all = allOccasions(v.relationship, v.custom_occasions, v.relationship_detail);
   const occasionBudgets: Record<string, number> = {};
   for (const o of all) {
     const amount = v.occasion_budgets[o];
     if (amount && Number(amount) > 0) occasionBudgets[o] = Number(amount);
   }
-  const settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean }> = {};
+  const settings: Record<string, { date?: string; leadDays?: number; yearly?: boolean; wrap?: number }> = {};
   for (const o of all) {
     const date = !isHoliday(o) ? v.occasion_dates[o] : undefined;
     const lead = v.occasion_lead[o];
-    const entry: { date?: string; leadDays?: number; yearly?: boolean } = {};
+    const entry: { date?: string; leadDays?: number; yearly?: boolean; wrap?: number } = {};
+    if (v.occasion_wrap?.[o]) entry.wrap = v.occasion_wrap[o];
     if (date) entry.date = date;
     if (lead && Number(lead) > 0) entry.leadDays = Math.round(Number(lead));
     if (v.custom_occasions.includes(o) && v.occasion_yearly[o]) entry.yearly = true;
@@ -77,6 +84,7 @@ export function toPersonRow(v: PersonValues) {
   return {
     name: v.name.trim(),
     relationship: v.relationship,
+    relationship_detail: v.relationship_detail || null,
     age_range: v.age_range || null,
     gender: v.gender || null,
     budget: v.budget ? Number(v.budget) : null,
@@ -91,6 +99,7 @@ export function toPersonRow(v: PersonValues) {
 const EMPTY: PersonValues = {
   name: "",
   relationship: "Friend",
+  relationship_detail: "",
   age_range: "",
   gender: "",
   budget: "",
@@ -100,6 +109,7 @@ const EMPTY: PersonValues = {
   occasion_dates: {},
   occasion_lead: {},
   occasion_yearly: {},
+  occasion_wrap: {},
   custom_occasions: [],
 };
 
@@ -131,7 +141,7 @@ export default function PersonForm({
   function addCustomOccasion() {
     const name = newOccasion.trim().replace(/\s+/g, " ");
     if (!name) return;
-    const exists = allOccasions(v.relationship, v.custom_occasions).some((o) => o.toLowerCase() === name.toLowerCase());
+    const exists = allOccasions(v.relationship, v.custom_occasions, v.relationship_detail).some((o) => o.toLowerCase() === name.toLowerCase());
     if (!exists) setV((prev) => ({ ...prev, custom_occasions: [...prev.custom_occasions, name] }));
     setNewOccasion("");
   }
@@ -171,15 +181,48 @@ export default function PersonForm({
           Relationship
           <InfoTip label="About relationship">
             Sets the style of gift. Partners get more personal or romantic ideas, family warm and practical ones, and
-            coworkers stay professional (no clothing or beauty). It also decides which occasions are listed.
+            coworkers stay professional (no clothing or beauty). The second list is optional: picking Mom or Brother,
+            for example, fine-tunes the gifts and decides which occasions are listed (like Mother&apos;s Day).
           </InfoTip>
-          <select className={inputClass} value={v.relationship} onChange={(e) => update("relationship", e.target.value)}>
-            {RELATIONSHIPS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+          <div className="flex gap-2">
+            <select
+              className={inputClass}
+              value={v.relationship}
+              aria-label="Relationship"
+              onChange={(e) => {
+                const relationship = e.target.value;
+                // Keep the detail only if it still fits the new category
+                setV((prev) => ({
+                  ...prev,
+                  relationship,
+                  relationship_detail: detailsFor(relationship).includes(prev.relationship_detail)
+                    ? prev.relationship_detail
+                    : "",
+                }));
+              }}
+            >
+              {RELATIONSHIPS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            {detailsFor(v.relationship).length > 0 && (
+              <select
+                className={inputClass}
+                value={v.relationship_detail}
+                aria-label={`Which ${v.relationship.toLowerCase()}`}
+                onChange={(e) => update("relationship_detail", e.target.value)}
+              >
+                <option value="">Specifically…</option>
+                {detailsFor(v.relationship).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </label>
 
         <label className="block text-meta font-medium">
@@ -277,7 +320,7 @@ export default function PersonForm({
               </span>
               <span>Budget</span>
             </div>
-            {allOccasions(v.relationship, v.custom_occasions).map((o) => {
+            {allOccasions(v.relationship, v.custom_occasions, v.relationship_detail).map((o) => {
               const holiday = isHoliday(o);
               const isCustom = v.custom_occasions.includes(o);
               const next = holiday ? nextOccasionDate(o, null) : null;

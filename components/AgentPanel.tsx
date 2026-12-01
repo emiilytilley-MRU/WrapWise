@@ -15,9 +15,11 @@ export default function AgentPanel({
   const removed = Math.max(0, stats.reviewed - stats.passed);
   const extras = [
     stats.usedBigRetailers ? "also checked big retailers" : "",
-    stats.rush ? "rush mode: in-store pickup first" : "",
+    stats.rush ? "last-minute mode: pickup, fast shipping and digital gifts first" : "",
     stats.genderFiltered > 0 ? `skipped ${stats.genderFiltered} made for a different gender or age` : "",
-    stats.feedbackFiltered ? `skipped ${stats.feedbackFiltered} based on your "not for them" feedback` : "",
+    stats.feedbackFiltered ? `skipped ${stats.feedbackFiltered} based on your "Less like this" feedback` : "",
+    stats.unavailableFiltered ? `skipped ${stats.unavailableFiltered} no longer for sale` : "",
+    stats.skipped?.received ? `skipped ${stats.skipped.received} they've already received` : "",
   ].filter(Boolean);
 
   const steps = [
