@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Product } from "@/lib/types";
+import InfoTip from "@/components/InfoTip";
 
 const REASONS = ["Already has it", "Not their style", "Wrong gender", "Wrong interest", "Too expensive", "Too generic"];
 
@@ -83,7 +84,15 @@ export default function GiftCard({ product, reason, kept = false, onToggleKeep, 
         )}
         {onNotForThem && asking && (
           <div className="mt-3 rounded-xl bg-paper p-3">
-            <p className="text-meta font-medium">What&apos;s wrong with it?</p>
+            <p className="text-meta font-medium">
+              What&apos;s wrong with it?
+              <InfoTip label="How feedback is used">
+                Your answer changes future searches. &quot;Already has it&quot; or &quot;Too generic&quot; skips that kind
+                of item, &quot;Not their style&quot; skips that store&apos;s version, &quot;Wrong gender&quot; only allows
+                that kind of item when it&apos;s clearly made for them, and &quot;Too expensive&quot; lowers prices for
+                this occasion.
+              </InfoTip>
+            </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {REASONS.map((r) => (
                 <button

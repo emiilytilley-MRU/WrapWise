@@ -10,6 +10,7 @@ import PersonForm, { toPersonRow, valuesFromPerson, type PersonValues } from "@/
 import { allOccasions } from "@/lib/occasions";
 import { calendarFile, formatDay, inDays, timingFor, type Timing } from "@/lib/dates";
 import CartLoader from "@/components/CartLoader";
+import InfoTip from "@/components/InfoTip";
 
 const URGENCY: Record<Timing["urgency"], { label: string; className: string }> = {
   late: { label: "Past your need-by date", className: "bg-red-50 text-red-700" },
@@ -752,6 +753,11 @@ function PersonProfile() {
                       <span className={`rounded-full px-3 py-1 text-meta font-medium ${URGENCY[currentTiming.urgency].className}`}>
                         {URGENCY[currentTiming.urgency].label}
                       </span>
+                      <InfoTip label="About timing">
+                        How much time is left changes the search. When it&apos;s close, WrapWise favours big Canadian
+                        stores with in-store pickup and skips personalized or made-to-order gifts. Set &quot;need it
+                        by&quot; days in Edit profile.
+                      </InfoTip>
                       <button
                         onClick={downloadReminder}
                         className="rounded-full border border-line bg-white px-3 py-1 text-meta font-medium hover:border-brand hover:text-brand"
@@ -772,7 +778,13 @@ function PersonProfile() {
 
                 {active && (
                   <div className="mt-5">
-                    <p className="text-meta font-medium">Try a different direction</p>
+                    <p className="text-meta font-medium">
+                      Try a different direction
+                      <InfoTip label="About different directions">
+                        Runs a new search with that twist, keeping the same profile. Your earlier results aren&apos;t
+                        lost: you can reopen them from Search history.
+                      </InfoTip>
+                    </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {REFINES.map((r) => (
                         <button
@@ -793,6 +805,11 @@ function PersonProfile() {
 
                 <label className="mt-5 block text-meta font-medium">
                   Anything specific this time? (optional)
+                  <InfoTip label="About this search note">
+                    A note for this search only, like &quot;something for their new apartment&quot; or &quot;no
+                    clothes&quot;. For things that are always true (interests, dislikes, budget), edit the profile
+                    instead so every search uses them.
+                  </InfoTip>
                   <input
                     className="mt-1 w-full rounded-lg border border-line px-3 py-2 outline-none focus:border-brand"
                     placeholder='e.g. "something handmade", "more practical", "no makeup"'
@@ -847,7 +864,14 @@ function PersonProfile() {
 
                   {visiblePicks.length > 0 && (
                     <section>
-                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">Top picks</h3>
+                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">
+                        Top picks
+                        <InfoTip label="About top picks">
+                          The 3 best matches. Every product was checked against {firstName}&apos;s profile, and only
+                          the strongest fits make it here. Tap ♡ to save one, or 👎 Not for them so future searches
+                          learn.
+                        </InfoTip>
+                      </h3>
                       {active.intro && <p className="mt-1 text-muted">{active.intro}</p>}
                       <div className="mt-4 grid gap-5 sm:grid-cols-3">
                         {visiblePicks.map((pk, i) => (
@@ -866,7 +890,13 @@ function PersonProfile() {
 
                   {visibleSets.length > 0 && (
                     <section>
-                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">Gift sets</h3>
+                      <h3 className="font-display text-heading underline decoration-accent decoration-4 underline-offset-8">
+                        Gift sets
+                        <InfoTip label="About gift sets">
+                          2 or 3 smaller gifts that go together around one theme, with a combined price inside your
+                          budget. Good when no single item feels like enough.
+                        </InfoTip>
+                      </h3>
                       <p className="mt-1 text-muted">Gifts that go together, each under ${currentBudget ?? active.plan?.budgetMax} total.</p>
                       <div className="mt-4 space-y-6">
                         {visibleSets.map((set, i) => (
@@ -957,7 +987,13 @@ function PersonProfile() {
 
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-subheading font-semibold">Saved for {occasion}</h3>
+                  <h3 className="text-subheading font-semibold">
+                    Saved for {occasion}
+                    <InfoTip label="About saved gifts">
+                      Tap ♡ on any gift to save it here. Mark it as bought to track spending against the budget, and it
+                      won&apos;t be suggested again. Share the list so family and friends don&apos;t buy the same thing.
+                    </InfoTip>
+                  </h3>
                   {occasionKept.length > 0 && (
                     <ShareButton personId={person.id} occasion={occasion} label={`${firstName}'s ${occasion} list`} />
                   )}
@@ -1011,7 +1047,12 @@ function PersonProfile() {
               </section>
 
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-                <h3 className="text-subheading font-semibold">Search history</h3>
+                <h3 className="text-subheading font-semibold">
+                  Search history
+                  <InfoTip label="About search history">
+                    Every search for this occasion is kept. Click one to see its results again without searching again.
+                  </InfoTip>
+                </h3>
                 {occasionSearches.length === 0 ? (
                   <p className="mt-2 text-meta text-muted">No searches for {occasion} yet.</p>
                 ) : (

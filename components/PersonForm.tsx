@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ChipInput from "@/components/ChipInput";
+import InfoTip from "@/components/InfoTip";
 import { AGE_RANGES, GENDERS, RELATIONSHIPS, allOccasions } from "@/lib/occasions";
 import { formatDay, isHoliday, isYearly, nextOccasionDate } from "@/lib/dates";
 import type { Person } from "@/lib/types";
@@ -168,6 +169,10 @@ export default function PersonForm({
 
         <label className="block text-meta font-medium">
           Relationship
+          <InfoTip label="About relationship">
+            Sets the style of gift. Partners get more personal or romantic ideas, family warm and practical ones, and
+            coworkers stay professional (no clothing or beauty). It also decides which occasions are listed.
+          </InfoTip>
           <select className={inputClass} value={v.relationship} onChange={(e) => update("relationship", e.target.value)}>
             {RELATIONSHIPS.map((r) => (
               <option key={r} value={r}>
@@ -179,6 +184,9 @@ export default function PersonForm({
 
         <label className="block text-meta font-medium">
           Age range
+          <InfoTip label="About age range">
+            Keeps ideas age-appropriate. For example, adults are never shown kids&apos; products.
+          </InfoTip>
           <select className={inputClass} value={v.age_range} onChange={(e) => update("age_range", e.target.value)}>
             <option value="">Not sure</option>
             {AGE_RANGES.map((a) => (
@@ -191,6 +199,10 @@ export default function PersonForm({
 
         <label className="block text-meta font-medium">
           Gender (optional)
+          <InfoTip label="About gender">
+            Used to skip clothing, accessories and grooming made for a different gender. Leave it as &quot;Not
+            specified&quot; to get gender-neutral ideas.
+          </InfoTip>
           <select className={inputClass} value={v.gender} onChange={(e) => update("gender", e.target.value)}>
             <option value="">Not specified</option>
             {GENDERS.map((g) => (
@@ -203,6 +215,10 @@ export default function PersonForm({
 
         <label className="block text-meta font-medium">
           Usual budget ($)
+          <InfoTip label="About budget">
+            The most you want to spend on one gift, in CAD. You can set a different budget for each occasion (for
+            example more for a birthday) under Occasions when you edit the profile.
+          </InfoTip>
           <input
             type="number"
             min="0"
@@ -214,6 +230,11 @@ export default function PersonForm({
 
         <div className="block text-meta font-medium sm:col-span-2">
           Interests
+          <InfoTip label="Tips for interests">
+            <span className="block font-semibold">The most important part for good results.</span>
+            Be specific: &quot;Edmonton Oilers&quot; or &quot;trail running&quot; works much better than
+            &quot;sports&quot;. Aim for 3 to 6 interests. Each one becomes 1 or 2 gift ideas.
+          </InfoTip>
           <ChipInput
             values={v.interests}
             onChange={(list) => update("interests", list)}
@@ -223,6 +244,10 @@ export default function PersonForm({
 
         <div className="block text-meta font-medium sm:col-span-2">
           Dislikes (optional)
+          <InfoTip label="About dislikes">
+            Things they don&apos;t like or already have plenty of, such as &quot;scented candles&quot;,
+            &quot;mugs&quot; or &quot;makeup&quot;. Gifts that match are left out.
+          </InfoTip>
           <ChipInput
             values={v.dislikes}
             onChange={(list) => update("dislikes", list)}
@@ -243,7 +268,13 @@ export default function PersonForm({
             <div className="hidden grid-cols-[1.2fr_1.4fr_1fr_1fr] gap-3 bg-paper px-4 py-2 text-meta font-semibold text-muted sm:grid">
               <span>Occasion</span>
               <span>Date</span>
-              <span>Need it by</span>
+              <span>
+                Need it by
+                <InfoTip label="About need-by days">
+                  How many days before the occasion you want the gift in hand. When time is short, WrapWise favours big
+                  Canadian stores with in-store pickup and skips made-to-order gifts.
+                </InfoTip>
+              </span>
               <span>Budget</span>
             </div>
             {allOccasions(v.relationship, v.custom_occasions).map((o) => {

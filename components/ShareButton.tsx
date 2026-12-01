@@ -86,6 +86,14 @@ export default function ShareButton({ personId, occasion, label }: Props) {
                 >
                   {copied ? "Copied" : "Copy"}
                 </button>
+                <a
+                  href={link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full border border-brand px-3 py-1.5 text-meta font-medium text-brand hover:bg-brand/5"
+                >
+                  Open
+                </a>
               </div>
               <button
                 onClick={stopSharing}
