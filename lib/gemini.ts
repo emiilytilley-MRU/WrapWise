@@ -1,14 +1,42 @@
 const MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
 const CALL_TIMEOUT_MS = 20000; // give up on one try after 20 seconds
 
+// The exact shape Gemini must answer in (Gemini's "structured output").
+// With a schema, Gemini can't skip fields, add extra ones, or pick values outside an enum list.
+export type Schema = {
+  type: "OBJECT" | "ARRAY" | "STRING" | "INTEGER" | "NUMBER" | "BOOLEAN";
+  properties?: Record<string, Schema>;
+  required?: string[];
+  items?: Schema;
+  enum?: string[];
+  maxItems?: number;
+};
+
+// Small helpers so each agent's answer shape is easy to read
+export const s = {
+  str: (): Schema => ({ type: "STRING" }),
+  int: (): Schema => ({ type: "INTEGER" }),
+  bool: (): Schema => ({ type: "BOOLEAN" }),
+  oneOf: (values: readonly string[]): Schema => ({ type: "STRING", enum: [...values] }),
+  list: (items: Schema, maxItems?: number): Schema => ({ type: "ARRAY", items, ...(maxItems ? { maxItems } : {}) }),
+  obj: (properties: Record<string, Schema>): Schema => ({
+    type: "OBJECT",
+    properties,
+    required: Object.keys(properties),
+  }),
+};
+
 function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function callModel(model: string, prompt: string, key: string, fast: boolean) {
+type Options = { fast: boolean; schema?: Schema };
+
+async function callModel(model: string, prompt: string, key: string, { fast, schema }: Options) {
   const generationConfig: Record<string, unknown> = { responseMimeType: "application/json" };
   // Less "thinking" = much faster answers for simple tasks
   if (fast) generationConfig.thinkingConfig = { thinkingLevel: "low" };
+  if (schema) generationConfig.responseSchema = schema;
 
   try {
     const res = await fetch(
@@ -27,21 +55,26 @@ async function callModel(model: string, prompt: string, key: string, fast: boole
   }
 }
 
-export async function askGemini(prompt: string) {
+export async function askGemini(prompt: string, schema?: Schema) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Missing GEMINI_API_KEY in .env.local");
 
   let lastError = "Gemini request failed";
-  let fast = true;
+  const options: Options = { fast: true, schema };
 
   for (const model of MODELS) {
     for (let attempt = 1; attempt <= 2; attempt++) {
-      let result = await callModel(model, prompt, key, fast);
+      let result = await callModel(model, prompt, key, options);
 
-      // If this model doesn't accept the speed setting, try again without it
-      if (!result.ok && result.status === 400 && fast) {
-        fast = false;
-        result = await callModel(model, prompt, key, false);
+      // If this model doesn't accept a setting, drop it and try again:
+      // first the speed setting, then the answer shape (the prompt still describes the shape)
+      if (!result.ok && result.status === 400 && options.fast) {
+        options.fast = false;
+        result = await callModel(model, prompt, key, options);
+      }
+      if (!result.ok && result.status === 400 && options.schema) {
+        options.schema = undefined;
+        result = await callModel(model, prompt, key, options);
       }
 
       if (result.ok) {

@@ -15,7 +15,15 @@ export type Person = {
 };
 
 // A gift the user marked "not for them", and why
-export type Feedback = { url: string; title: string; reason: string; occasion: string; at: string };
+export type Feedback = {
+  url: string;
+  title: string;
+  reason: string;
+  occasion: string;
+  at: string;
+  store?: string;
+  price?: number | null;
+};
 
 // What each agent did during one search (for the "How we picked these" panel)
 export type SearchStats = {
@@ -25,6 +33,7 @@ export type SearchStats = {
   usedBigRetailers: boolean;
   rush: boolean;
   genderFiltered: number;
+  feedbackFiltered?: number;
   reviewed: number;
   passed: number;
   removedExamples: { title: string; note: string }[];

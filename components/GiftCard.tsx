@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Product } from "@/lib/types";
 
-const REASONS = ["Already has it", "Not their style", "Wrong interest", "Too expensive", "Too generic"];
+const REASONS = ["Already has it", "Not their style", "Wrong gender", "Wrong interest", "Too expensive", "Too generic"];
 
 type Props = {
   product: Product;
