@@ -299,11 +299,15 @@ function PersonProfile() {
         await reviewAndPick(products, extras);
       }
 
-      // Conditional: automatic top-up. If fewer than 3 gifts made the top picks, look further once,
-      // using the same gift ideas (no new Profiler call): every store in each category, each store's
-      // next 250 products and cheaper items on their own. Then review everything together.
+      // Conditional: automatic top-up. If the results are thin (fewer than 3 top picks, fewer than 6
+      // gifts in total, or gifts from fewer than 3 stores), look further once, using the same gift
+      // ideas (no new Profiler call): every store in each category, each store's next 250 products
+      // and cheaper items on their own. Then review everything together.
+      const firstResults = new Map([...picks.map((pk) => pk.product), ...products].map((p) => [p.url, p]));
+      const firstStores = new Set([...firstResults.values()].map((p) => p.store));
+      const thinResults = picks.length < 3 || firstResults.size < 6 || firstStores.size < 3;
       let toppedUp = false;
-      if (picks.length < 3) {
+      if (thinResults) {
         setLookingFurther(true);
         setStep("more");
         try {

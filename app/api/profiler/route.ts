@@ -103,9 +103,11 @@ ${
     ? `- Start with the wish list: 1 idea for each wish (up to 3 wishes), within the budget. If a wish names a specific product or brand (like "Saje lavender candle"), the idea is that product, with the brand in the idea text: put its product words in searchTerms and its most distinctive product word (like "lavender"), not the brand name, in mustInclude. If a wish is general (like "needs athletic wear"), plan one specific product that meets it and suits their interests. For wish ideas, set "interest" to the wish's exact wording
 `
     : ""
-}- Give 1 or 2 gift ideas for EACH interest that fits the direction (4 to 6 ideas total)
+}- Give exactly 6 ideas, spread across their interests (1 or 2 each)
+- VARIETY: unless "what the user wants this time" asks for one specific thing, every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
+- Use different storeCategories across the ideas where it makes sense, so the gifts come from different kinds of shops
 - Every idea must come from an interest or wish listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
-- If they have only one or two interests, give 2 or 3 different ideas for each one rather than drifting to unrelated gifts
+- If they have only one or two interests, give 3 different kinds of gifts for each one rather than drifting to unrelated gifts
 - Each idea is a specific, giftable product someone would be excited to unwrap, clearly tied to the interest. Good: "NHL team toque", "running belt for phone and keys", "pour-over coffee kit". Bad: "headband", "water bottle", "hockey puck", "socks"
 - Make every idea suit their age range (an adult never gets kids' products)
 ${genderRule}

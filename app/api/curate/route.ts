@@ -9,6 +9,7 @@ type Bundle = { items: Product[]; total: number };
 type Review = { id: number; score: number; keep: boolean; note?: string; why?: string };
 
 const MAX_WHY_WORDS = 25;
+const MIN_SCORE = 5; // review score (out of 10) a product needs to be shown
 
 // Lines that could be said about any gift, so they don't count as a real "why"
 const GENERIC_WHY = /\b(great gift for anyone|perfect for anyone|anyone would love|great for everyone|a great gift|perfect gift|must-have)\b/i;
@@ -130,9 +131,10 @@ ${list}
 ${genderRule}
 Score each product from 1 to 10. A high score means it is clearly connected to one of their interests or wish list items and they would be excited to unwrap it.
 Judge only what the product name actually says. Don't imagine features that aren't in the name (a plain sweater is not hockey gear, even if a hockey fan could wear it).
-Clothing and shoes need the right size, so score them lower unless the person's interests are about fashion or athletic wear.
+Clothing is a good gift when it suits their style, interests or gender (sweaters, hoodies, scarves, toques, jackets). Only shoes and fitted items with tricky sizing (like jeans or dress shirts) score a little lower, unless their interests are about fashion.
+Variety is good: never mark a product down just because it's a different kind of gift than the others.
 Set "keep" to false if the product:
-- isn't clearly connected to one of their interests or wish list items based on its name (generic basics like a plain headband, plain sweater or plain socks don't count)
+- isn't connected to their interests, wish list or style based on its name (plain basics with nothing special, like a plain headband or plain socks, don't count; a quality sweater for someone into fashion does)
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - isn't one specific product (for example a category page, a list of products, or a store page)
@@ -148,7 +150,7 @@ Reply with JSON only, in this exact shape:
 { "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words", "why": "one short line" } ] }
 
 "note": a few words on your decision (for the app's own log).
-"why": only for products you keep, one short line to the user (under ${MAX_WHY_WORDS} words) on why it suits ${person.name}. It must name their actual interests or details from above, for example "Ties together her love of pottery and morning coffee." Never write lines that fit anyone, like "a great gift for anyone". If it matches their wish list, say so (for example "They mentioned wanting a lavender candle."). Only describe what the product name says. For products you don't keep, use "".`;
+"why": only for products you keep, one short line (under ${MAX_WHY_WORDS} words) on why it suits ${person.name}. Talk about ${person.name} by name or as he, she or they, never as "you" or "your" (the user is buying it for them). It must name their actual interests or details from above, for example "Ties together her love of pottery and morning coffee." Never write lines that fit anyone, like "a great gift for anyone". If it matches their wish list, say so (for example "They mentioned wanting a lavender candle."). Only describe what the product name says. For products you don't keep, use "".`;
 
     const reviewSchema = s.obj({
       reviews: s.list(s.obj({ id: s.int(), score: s.int(), keep: s.bool(), note: s.str(), why: s.str() })),
@@ -175,7 +177,7 @@ Reply with JSON only, in this exact shape:
     const scores = new Map<number, number>();
     for (const r of reviews) {
       const id = Number(r.id);
-      if (r.keep === true && Number(r.score) >= 6 && items[id]) scores.set(id, Number(r.score));
+      if (r.keep === true && Number(r.score) >= MIN_SCORE && items[id]) scores.set(id, Number(r.score));
     }
 
     // Conditional: if fewer than 3 products pass the review, skip the Curator
@@ -218,14 +220,15 @@ ${keptList}
 Top picks rules:
 - Pick the 3 best products by id from the list above
 - If a product clearly matches their wish list, include it in the top picks
-- Cover different interests where you can (don't pick 3 gifts for the same interest)
-- For each, write one short, natural sentence to the user (under ${MAX_WHY_WORDS} words) about why it fits, naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
+- VARIETY: the 3 picks must be 3 DIFFERENT KINDS of gift (not three accessories, not three bags) from 3 DIFFERENT STORES where the list allows, and cover different interests
+- For each, write one short, natural sentence (under ${MAX_WHY_WORDS} words) about why it fits ${person.name}, talking about them by name or as he, she or they (never "you" or "your"), naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
 
 Gift set rules:
 - Build up to 3 gift sets. Each set is 2 or 3 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
+- Mix stores within a set where you can
 - Don't use the same product in more than one set
 - Give each set a short theme name (2 to 4 words) and one sentence (under ${MAX_WHY_WORDS} words) about why it suits this person, naming their actual interests
 
@@ -253,14 +256,40 @@ Reply with JSON only, in this exact shape:
       .slice(0, 3)
       .map((r) => ({ title: items[r.id].title, note: String(r.note) }));
 
-    const picks = (Array.isArray(curated.topPicks) ? curated.topPicks : [])
-      .map((t: { id: number; reason: string }) => ({ id: Number(t.id), reason: String(t.reason ?? "") }))
-      .filter((t: { id: number }) => scores.has(t.id))
-      .slice(0, 3)
-      .map((t: { id: number; reason: string }) => ({
-        product: items[t.id],
-        reason: cleanWhy(t.reason) || items[t.id].why || "",
-      }));
+    // Conditional: top picks must come from different stores (and different ideas where possible).
+    // If the Curator picked two from one store, swap in the best passed gift from another store.
+    const chosen: { id: number; reason: string }[] = [];
+    const usedStores = new Set<string>();
+    const usedIdeas = new Set<string>();
+    const take = (id: number, reason: string) => {
+      chosen.push({ id, reason });
+      usedStores.add(items[id].store);
+      usedIdeas.add(items[id].idea ?? "");
+    };
+    for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
+      const id = Number(t.id);
+      if (chosen.length >= 3 || !scores.has(id) || chosen.some((c) => c.id === id)) continue;
+      if (usedStores.has(items[id].store)) continue;
+      take(id, String(t.reason ?? ""));
+    }
+    const byScore = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
+    for (const preferNewIdea of [true, false]) {
+      for (const id of byScore) {
+        if (chosen.length >= 3) break;
+        if (chosen.some((c) => c.id === id) || usedStores.has(items[id].store)) continue;
+        if (preferNewIdea && usedIdeas.has(items[id].idea ?? "")) continue;
+        take(id, "");
+      }
+    }
+    // Only if every passed gift is from the same one or two stores, allow a repeat store
+    for (const id of byScore) {
+      if (chosen.length >= 3) break;
+      if (!chosen.some((c) => c.id === id)) take(id, "");
+    }
+    const picks = chosen.map((t) => ({
+      product: items[t.id],
+      reason: cleanWhy(t.reason) || items[t.id].why || "",
+    }));
 
     // Double-check every gift set: real products, known prices, within budget, no repeats
     const usedInSets = new Set<number>();

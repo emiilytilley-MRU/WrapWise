@@ -8,8 +8,9 @@ import { feedbackRules } from "@/lib/feedback";
 export const maxDuration = 60;
 
 // Normal search vs. the automatic top-up ("widen"), which runs only when too few gifts pass review
-const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, soloShare: 0.3 };
-const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, soloShare: 0.15 };
+// perStore: the most products any one store can have in a search's results (keeps them varied)
+const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
+const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
 const MAX_TAVILY_SEARCHES = 3; // keeps credit use low
 const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
 const MAX_PAIRS = 3;
@@ -258,9 +259,13 @@ export async function POST(req: Request) {
       else perIdea[k].push(...tavilyExtra[k]);
     }
 
-    // Combine so every idea is represented, with no duplicates
+    // Combine so every idea is represented, with no duplicates, and no store taking over the results
     const seen = new Set<string>();
-    const combined = interleave(perIdea);
+    const fromStore: Record<string, number> = {};
+    const combined = interleave(perIdea).filter((p) => {
+      fromStore[p.store] = (fromStore[p.store] ?? 0) + 1;
+      return fromStore[p.store] <= cfg.perStore;
+    });
     const all = combined
       .filter((p) => {
         if (!skipSameKind(p)) return true;

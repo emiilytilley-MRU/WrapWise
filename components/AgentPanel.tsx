@@ -19,7 +19,7 @@ export default function AgentPanel({
     stats.genderFiltered > 0 ? `skipped ${stats.genderFiltered} made for a different gender or age` : "",
     stats.feedbackFiltered ? `skipped ${stats.feedbackFiltered} based on your "Less like this" feedback` : "",
     stats.unavailableFiltered ? `skipped ${stats.unavailableFiltered} no longer for sale` : "",
-    stats.toppedUp ? "looked further because only a few gifts passed the review" : "",
+    stats.toppedUp ? "looked further because the first results were thin" : "",
     stats.skipped?.received ? `skipped ${stats.skipped.received} they've already received` : "",
   ].filter(Boolean);
 
