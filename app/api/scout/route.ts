@@ -11,7 +11,7 @@ export const maxDuration = 60;
 // perStore: the most products any one store can have in a search's results (keeps them varied)
 const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
 const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
-const MAX_TAVILY_SEARCHES = 3; // keeps credit use low
+const MAX_TAVILY_SEARCHES = 6; // big-retailer searches per run (each uses Tavily credits)
 const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
 const MAX_PAIRS = 3;
 
@@ -227,9 +227,11 @@ export async function POST(req: Request) {
         : Promise.resolve(),
       ...needsTavily.map(async ({ idea, k, digital }) => {
         const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
-        const query = digital ? idea.idea : rush ? `${idea.idea} in store pickup` : idea.idea;
+        // Search for the product itself. (Adding "in store pickup" pulled store-info and category pages
+        // instead of products.) Big retailers get the pickup badge below.
+        const query = idea.idea;
         // Conditional: big-retailer results are only kept if they're still for sale
-        const found = await searchTavily(query, domains, 5);
+        const found = await searchTavily(query, domains, 8);
         unavailableFiltered += found.unavailable;
         tavilyExtra[k] = found.products
           .filter(

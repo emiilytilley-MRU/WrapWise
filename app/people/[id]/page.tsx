@@ -319,8 +319,8 @@ function PersonProfile() {
 
       // Conditional: automatic top-up. If the results are thin (fewer than 3 top picks, fewer than 6
       // gifts in total, or gifts from fewer than 3 stores), look further once, using the same gift
-      // ideas (no new Profiler call): every store in each category, each store's next 250 products
-      // and cheaper items on their own. Then review everything together.
+      // ideas (no new Profiler call): every store in each category, each store's next 250 products,
+      // cheaper items on their own, and gifts shown in earlier searches. Then review everything together.
       const firstResults = new Map([...picks.map((pk) => pk.product), ...products].map((p) => [p.url, p]));
       const firstStores = new Set([...firstResults.values()].map((p) => p.store));
       const thinResults = picks.length < 3 || firstResults.size < 6 || firstStores.size < 3;
@@ -332,8 +332,9 @@ function PersonProfile() {
           const firstPass = [...(scout.products ?? []), ...extras];
           const wider = await postJSON("/api/scout", {
             plan,
-            // Only new products: skip what the first pass already found
-            skip: { ...skip, shown: [...skip.shown, ...firstPass.map((p) => p.url)] },
+            // Only new products: skip what this search already found. Gifts shown in earlier searches
+            // may come back here (results are thin), but received, hidden and saved gifts never do.
+            skip: { ...skip, shown: firstPass.map((p) => p.url) },
             timing,
             lastMinute,
             widen: true,
