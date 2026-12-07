@@ -1,3 +1,5 @@
+import { productType } from "@/lib/feedback";
+import { DIRECTION_RULES, isSpecificRequest, wantsExperiences } from "@/lib/directions";
 import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
 import { CATEGORY_KEYS } from "@/lib/stores";
@@ -13,8 +15,6 @@ type Idea = {
   isDigital: boolean;
 };
 
-// The feedback refresh button sends this exact request (see the person page)
-const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
 
 function interestCount(interests: unknown): number {
   if (Array.isArray(interests)) return interests.length;
@@ -25,15 +25,20 @@ function interestCount(interests: unknown): number {
 // no interest gets more than 2 ideas and no search word is shared by more than 2 ideas.
 // This stops one "More like this" (or one strong interest) from taking over every result.
 function keepVariety(request: string, interests: number) {
-  const free = !request || request === FEEDBACK_REQUEST;
+  const free = !isSpecificRequest(request);
   const perInterest = new Map<string, number>();
   const perTerm = new Map<string, number>();
+  const perKind = new Map<string, number>();
   return (i: Idea) => {
     if (!free || interests < 3) return true;
     const key = i.interest.toLowerCase().trim();
-    const terms = [...new Set(i.searchTerms.map((t) => t.toLowerCase().trim()))];
+    const terms = [...new Set(i.searchTerms.map((t) => t.toLowerCase().trim().replace(/s$/, "")))];
     if ((perInterest.get(key) ?? 0) >= 2) return false;
     if (terms.some((t) => (perTerm.get(t) ?? 0) >= 2)) return false;
+    // Same kind of product ("keycap set", "artisan keycaps"): at most 2 ideas
+    const kind = productType(i.idea);
+    if (kind && (perKind.get(kind) ?? 0) >= 2) return false;
+    if (kind) perKind.set(kind, (perKind.get(kind) ?? 0) + 1);
     perInterest.set(key, (perInterest.get(key) ?? 0) + 1);
     for (const t of terms) perTerm.set(t, (perTerm.get(t) ?? 0) + 1);
     return true;
@@ -136,7 +141,7 @@ Interests: ${person.interests ?? "not given"}${
 Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
 ${timeRule}
-${request ? `What the user wants this time: ${request}` : ""}
+${request ? `What the user wants this time: ${request}${DIRECTION_RULES[request] ? `\n${DIRECTION_RULES[request]}` : ""}` : ""}
 ${avoid.length ? `Products already shown in earlier searches: ${avoid.join("; ")}. Never copy these product names as ideas. Bring in fresh directions, but never drop a strong interest just because it came up before.` : ""}
 ${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
@@ -148,7 +153,9 @@ ${
     ? `- Start with the wish list: 1 idea for each wish (up to 3 wishes), within the budget. If a wish names a specific product or brand (like "Saje lavender candle"), the idea is that product, with the brand in the idea text: put its product words in searchTerms and its most distinctive product word (like "lavender"), not the brand name, in mustInclude. If a wish is general (like "needs athletic wear"), plan one specific product that meets it and suits their interests. For wish ideas, set "interest" to the wish's exact wording
 `
     : ""
-}- Give exactly 8 ideas, spread across their interests (1 or 2 each)
+}- If "what the user wants this time" is given, it comes FIRST and wins over every other rule here: every idea must fit it (for example "something for his car" means car gifts, "no makeup" means no makeup ideas, "cheaper options" means ideas well under the budget). Their interests still guide the details, and saved or liked gifts never override it
+- BUDGET: plan ideas that make good use of the budget (most ideas should typically cost about 40% to 100% of it), unless they asked for cheaper. With a big budget, plan bigger or premium gifts (quality gear, a premium version, a full kit), not small accessories. Small add-ons are fine only as 1 or 2 of the 8 ideas
+- Give exactly 8 ideas, spread across their interests (1 or 2 each)
 - Write each idea as a kind of product in plain words ("coiled keyboard cable", "Oilers bottle opener"), never a store's full product name with brand, model or colour
 - VARIETY: unless "what the user wants this time" names one specific product or interest (asking for "more like the gifts I liked" does NOT count), every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
 - Use different storeCategories across the ideas where it makes sense, so the gifts come from different kinds of shops
@@ -161,7 +168,7 @@ ${genderRule}
 - searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 - isElectronics: true only if the idea is a tech gadget or tech accessory
-- isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode; otherwise false
+- isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode or when they asked for experiences; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
 
 Writing rules for the summary:
@@ -206,7 +213,7 @@ Reply with JSON only, in this exact shape:
         ),
         isElectronics: Boolean(i.isElectronics),
         mustInclude: Array.isArray(i.mustInclude) ? i.mustInclude.map((w) => String(w).toLowerCase()) : [],
-        isDigital: lastMinute && Boolean(i.isDigital),
+        isDigital: (lastMinute || wantsExperiences(request)) && Boolean(i.isDigital),
       }))
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .filter(keepVariety(request, interestCount(person.interests)))

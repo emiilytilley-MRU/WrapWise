@@ -3,6 +3,7 @@ import { askGemini, s } from "@/lib/gemini";
 import type { Product } from "@/lib/shopify";
 import { detailHint, relationshipLabel } from "@/lib/occasions";
 import { productType } from "@/lib/feedback";
+import { DIRECTION_RULES, isSpecificRequest, wantsCheaper, wantsExperiences } from "@/lib/directions";
 
 export const maxDuration = 60;
 
@@ -46,6 +47,20 @@ export async function POST(req: Request) {
     if (items.length === 0) {
       return NextResponse.json({ intro: "", picks: [], pair: null, sets: [], fallback: true });
     }
+    // Variety: at most 3 of any one kind of product go to review (the best-ranked ones), so one kind
+    // can't fill the results. Skipped when the user asked for something specific.
+    {
+      if (!isSpecificRequest(person.request)) {
+        const perKind: Record<string, number> = {};
+        const varied = items.filter((p) => {
+          const k = productType(p.title);
+          if (!k) return true;
+          perKind[k] = (perKind[k] ?? 0) + 1;
+          return perKind[k] <= 3;
+        });
+        items.splice(0, items.length, ...varied);
+      }
+    }
 
     const list = items
       .map(
@@ -57,6 +72,10 @@ export async function POST(req: Request) {
       .join("\n");
 
     const request = String(person.request ?? "").trim();
+    // The user typed something specific (the feedback button's request doesn't count)
+    const specificAsk = isSpecificRequest(request);
+    const cheapAsked = wantsCheaper(request);
+    const experienceAsked = wantsExperiences(request);
     const timing = person.timing as { urgency: string; needBy: string } | null;
     // Conditional: last-minute mode (automatic when time is short, or switched on by the user)
     const lastMinute =
@@ -99,7 +118,7 @@ Interests: ${person.interests ?? "not given"}${
       wishes.length ? `\nWish list (things they said they want or need; favour products that match these): ${wishes.join("; ")}` : ""
     }
 Dislikes: ${person.dislikes ?? "none"}
-Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}` : ""}${
+Budget: up to $${plan.budgetMax} CAD${request ? `\nWhat the user wants this time: ${request}${DIRECTION_RULES[request] ? ` (${DIRECTION_RULES[request]})` : ""}` : ""}${
       lastMinute
         ? `\nTime (last-minute mode): needed ${timing ? `by ${timing.needBy}, ` : ""}very soon. Prefer products marked "fast: pickup" or "fast: digital", and big retailers (store names ending in .ca or .com) over small online shops. Gift cards, e-gift cards, classes and experiences are fine here when they clearly connect to one of their interests.`
         : ""
@@ -135,12 +154,13 @@ Judge only what the product name actually says. Don't imagine features that aren
 Clothing is a good gift when it suits their style, interests or gender (sweaters, hoodies, scarves, toques, jackets). Only shoes and fitted items with tricky sizing (like jeans or dress shirts) score a little lower, unless their interests are about fashion.
 Variety is good: never mark a product down just because it's a different kind of gift than the others.
 Set "keep" to false if the product:
-- isn't connected to their interests, wish list or style based on its name (plain basics with nothing special, like a plain headband or plain socks, don't count; a quality sweater for someone into fashion does)
+- isn't connected to their interests, wish list, style or what the user wants this time, based on its name (plain basics with nothing special, like a plain headband or plain socks, don't count; a quality sweater for someone into fashion does)
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
+- doesn't fit what the user wants this time, when that's given (it comes first)
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)${
-      lastMinute ? " (in last-minute mode, a gift card, class or experience tied to their interests counts as a real gift)" : ""
+      lastMinute || experienceAsked ? " (here, a gift card, class or experience tied to their interests counts as a real gift)" : ""
     }
 - has a title that isn't in English
 - is made for a different gender than theirs (check "made for" and the name), or is a kids' product when they're an adult
@@ -222,7 +242,9 @@ ${keptList}
 Top picks rules:
 - Pick the 3 best products by id from the list above
 - If a product clearly matches their wish list, include it in the top picks
+- Top picks should feel worth the budget: prefer gifts that use a good part of it (unless the user asked for cheaper). Small add-ons belong in gift sets, not top picks
 - Products marked "seen before" were shown in an earlier search. Prefer new products for the top 3; use at most 1 "seen before" product, and only when it's clearly a better fit than the new ones
+- If "what the user wants this time" is given, all 3 picks must fit it first. The variety rule and the saved-gift limits below bend to it (if they asked for keycaps, 3 different keycap sets is right)
 - VARIETY: the 3 picks must be 3 DIFFERENT KINDS of gift (not three accessories, not three bags) from 3 DIFFERENT STORES where the list allows, and cover different interests
 - For each, write one short, natural sentence (under ${MAX_WHY_WORDS} words) about why it fits ${person.name}, talking about them by name or as he, she or they (never "you" or "your"), naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
@@ -233,7 +255,7 @@ Gift set rules:
 - The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
 - Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
 - Mix stores within a set where you can
-- Don't use the same product in more than one set
+- Don't use the same product in more than one set, and never use one of your top picks in a set
 - Give each set a short theme name (2 to 4 words) and one sentence (under ${MAX_WHY_WORDS} words) about why it suits this person, naming their actual interests
 
 Writing rules:
@@ -261,35 +283,46 @@ Reply with JSON only, in this exact shape:
       .slice(0, 3)
       .map((r) => ({ title: items[r.id].title, note: String(r.note) }));
 
-    // Conditional: top picks must come from different stores (and different ideas where possible).
-    // If the Curator picked two from one store, swap in the best passed gift from another store.
+    // Conditional: top picks must be 3 different kinds of gift from 3 different stores, and worth the
+    // budget (not a $12 add-on for a $200 budget), unless the user asked for something specific.
+    // The Curator's choices are checked; anything that breaks a rule is swapped for the best passed gift
+    // that fits, relaxing the rules one at a time only when nothing else is left.
     const chosen: { id: number; reason: string }[] = [];
     const usedStores = new Set<string>();
     const usedIdeas = new Set<string>();
+    const usedKinds = new Set<string>();
+    const kindOf = (id: number) => productType(items[id].title) ?? `item-${id}`;
+    const priceFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.25;
+    const worthIt = (id: number) => items[id].price === null || items[id].price! >= priceFloor;
     const take = (id: number, reason: string) => {
       chosen.push({ id, reason });
       usedStores.add(items[id].store);
       usedIdeas.add(items[id].idea ?? "");
+      usedKinds.add(kindOf(id));
     };
+    const fresh = (id: number) => !chosen.some((c) => c.id === id);
+    const newKind = (id: number) => specificAsk || !usedKinds.has(kindOf(id));
+    const levels: ((id: number) => boolean)[] = [
+      (id) => !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
+      (id) => !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
+      (id) => newKind(id) && worthIt(id),
+      (id) => !usedStores.has(items[id].store) && newKind(id),
+      (id) => newKind(id),
+      () => true,
+    ];
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
-      if (chosen.length >= 3 || !scores.has(id) || chosen.some((c) => c.id === id)) continue;
-      if (usedStores.has(items[id].store)) continue;
+      if (chosen.length >= 3 || !scores.has(id) || !fresh(id)) continue;
+      // A specific request is already checked by the review, so the Curator's choice stands
+      if (!specificAsk && !levels[1](id)) continue;
       take(id, String(t.reason ?? ""));
     }
     const byScore = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
-    for (const preferNewIdea of [true, false]) {
+    for (const ok of levels) {
       for (const id of byScore) {
         if (chosen.length >= 3) break;
-        if (chosen.some((c) => c.id === id) || usedStores.has(items[id].store)) continue;
-        if (preferNewIdea && usedIdeas.has(items[id].idea ?? "")) continue;
-        take(id, "");
+        if (fresh(id) && ok(id)) take(id, "");
       }
-    }
-    // Only if every passed gift is from the same one or two stores, allow a repeat store
-    for (const id of byScore) {
-      if (chosen.length >= 3) break;
-      if (!chosen.some((c) => c.id === id)) take(id, "");
     }
     const picks = chosen.map((t) => ({
       product: items[t.id],
@@ -297,7 +330,8 @@ Reply with JSON only, in this exact shape:
     }));
 
     // Double-check every gift set: real products, known prices, within budget, no repeats
-    const usedInSets = new Set<number>();
+    // Gift sets never repeat the top picks (they're extra ideas, not the same gifts again)
+    const usedInSets = new Set<number>(chosen.map((c) => c.id));
     const sets: { theme: string; reason: string; items: Product[]; total: number }[] = [];
     for (const set of Array.isArray(curated.sets) ? curated.sets : []) {
       const ids: number[] = Array.isArray(set.ids) ? [...new Set<number>(set.ids)] : [];

@@ -213,7 +213,13 @@ function PersonProfile() {
 
     // Gifts shown in the last 2 searches for this occasion: still allowed, but ranked below new finds,
     // so using WrapWise more never means fewer results
-    const seenProducts: Product[] = occasionSearches.slice(0, RECENT_SEARCHES).flatMap((s) => [
+    // Learning is shared across every occasion for this person: recent searches for this occasion
+    // first, then their other occasions (sorted newest first by the database)
+    const recentSearches = [
+      ...occasionSearches.slice(0, RECENT_SEARCHES),
+      ...searches.filter((s) => s.occasion !== occasion).slice(0, RECENT_SEARCHES),
+    ];
+    const seenProducts: Product[] = recentSearches.flatMap((s) => [
       ...(s.picks ?? []).map((p) => p.product),
       ...(s.products ?? []),
       ...(s.bundles ?? []).flatMap((b) => b.items),
@@ -228,7 +234,12 @@ function PersonProfile() {
     // Taste: gifts saved (♡) for this person on any occasion, plus ones marked "More like this".
     // They guide the search, but the exact same items are never shown again.
     const receivedUrlSet = new Set(receivedProducts.map((p) => p.url));
-    const savedProducts = (person.shared_saved ? kept : kept.filter((k) => k.occasion === occasion))
+    // Saved gifts from EVERY occasion teach the search (this occasion's first), even when the saved
+    // lists are kept separate. The switch only changes how the lists are shown.
+    const savedProducts = [
+      ...kept.filter((k) => k.occasion === occasion),
+      ...kept.filter((k) => k.occasion !== occasion),
+    ]
       .filter((k) => !receivedUrlSet.has(k.url))
       .map((k) => k.product);
     const likedItems = (person.feedback ?? []).filter(isLike);
@@ -291,6 +302,7 @@ function PersonProfile() {
         ageRange: person.age_range,
         occasion,
         feedback: person.feedback ?? [],
+        request: requestText,
       });
       let products: Product[] = scout.products ?? [];
       const extras: Product[] = scout.extras ?? [];
@@ -343,6 +355,7 @@ function PersonProfile() {
             ageRange: person.age_range,
             occasion,
             feedback: person.feedback ?? [],
+            request: requestText,
           });
           const moreProducts: Product[] = wider.products ?? [];
           const moreExtras: Product[] = wider.extras ?? [];
@@ -1469,9 +1482,9 @@ function PersonProfile() {
                   </button>
                   One saved list for every occasion
                   <InfoTip label="About one saved list">
-                    On: gifts you save for any occasion show up in one list, and they all guide new searches. Handy
-                    when occasions are close together, like a birthday right before Christmas. Off: each occasion keeps
-                    its own list. Budgets always stay separate per occasion.
+                    On: gifts you save for any occasion show up in one list. Handy when occasions are close together,
+                    like a birthday right before Christmas. Off: each occasion keeps its own list. Either way, everything
+                    you save, like and hide for {firstName} helps every search. Budgets always stay separate per occasion.
                   </InfoTip>
                 </div>
                 {listKept.length === 0 ? (
