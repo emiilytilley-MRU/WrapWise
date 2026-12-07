@@ -106,7 +106,7 @@ async function extractPages(urls: string[], key: string): Promise<Map<string, st
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ urls: urls.slice(0, 10), extract_depth: "basic", format: "text" }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return pages;
     const data = await res.json();
@@ -285,7 +285,7 @@ export async function searchTavily(
         search_depth: "basic",
         include_raw_content: true, // Tavily's copy of each page, used when the store blocks our check
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(7000),
     });
     if (!res.ok)
       return { products: [], unavailable: 0, dropped: [{ reason: `tavily ${res.status}: ${(await res.text()).slice(0, 200)}` }] };
