@@ -86,18 +86,30 @@ function limitTasteIdeas(taste: string[], request: string) {
 }
 
 function coverInterests(list: Idea[], max: number): Idea[] {
-  const first: Idea[] = [];
-  const seen = new Set<string>();
+  // 1st: a new interest from a new kind of shop (so "PC gaming", "keyboards" and "desk setup" don't
+  // fill every slot from the same tech shops); 2nd: any new interest; then the rest in the AI's order
+  const picked: Idea[] = [];
+  const interests = new Set<string>();
+  const areas = new Set<string>();
+  const add = (i: Idea) => {
+    picked.push(i);
+    interests.add(i.interest.toLowerCase().trim());
+    areas.add(i.storeCategories[0] ?? "");
+  };
   for (const i of list) {
-    const key = i.interest.toLowerCase().trim();
-    if (!seen.has(key)) {
-      seen.add(key);
-      first.push(i);
-    }
+    if (picked.length >= max) break;
+    if (!interests.has(i.interest.toLowerCase().trim()) && !areas.has(i.storeCategories[0] ?? "")) add(i);
   }
-  const rest = list.filter((i) => !first.includes(i));
+  for (const i of list) {
+    if (picked.length >= max) break;
+    if (!picked.includes(i) && !interests.has(i.interest.toLowerCase().trim())) add(i);
+  }
+  for (const i of list) {
+    if (picked.length >= max) break;
+    if (!picked.includes(i)) add(i);
+  }
   // Keep the AI's order within the chosen ideas
-  const chosen = new Set([...first, ...rest].slice(0, max));
+  const chosen = new Set(picked);
   return list.filter((i) => chosen.has(i));
 }
 

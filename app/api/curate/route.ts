@@ -3,6 +3,7 @@ import { askGemini, s } from "@/lib/gemini";
 import type { Product } from "@/lib/shopify";
 import { detailHint, relationshipLabel } from "@/lib/occasions";
 import { productType } from "@/lib/feedback";
+import { SHOPIFY_STORES } from "@/lib/stores";
 import { DIRECTION_RULES, isSpecificRequest, wantsCheaper, wantsExperiences } from "@/lib/directions";
 
 export const maxDuration = 60;
@@ -314,6 +315,11 @@ Reply with JSON only, in this exact shape:
     const pickInterest = (id: number) =>
       (interestOf.get(items[id].idea ?? "") ?? items[id].idea ?? "").toLowerCase();
     const newInterest = (id: number) => specificAsk || !chosen.some((c) => pickInterest(c.id) === pickInterest(id));
+    // The kind of shop a pick comes from (tech, sports, outdoor...). Different interests like "PC gaming"
+    // and "desk setup" can still all be keyboard-shop items, so top picks spread across shop types first.
+    const storeArea = new Map(SHOPIFY_STORES.map((st) => [st.name, st.category] as [string, string]));
+    const areaOf = (id: number) => storeArea.get(items[id].store) ?? `idea:${pickInterest(id)}`;
+    const newArea = (id: number) => specificAsk || !chosen.some((c) => areaOf(c.id) === areaOf(id));
     const take = (id: number, reason: string) => {
       chosen.push({ id, reason });
       usedStores.add(items[id].store);
@@ -323,6 +329,8 @@ Reply with JSON only, in this exact shape:
     const fresh = (id: number) => !chosen.some((c) => c.id === id);
     const newKind = (id: number) => specificAsk || !usedKinds.has(kindOf(id));
     const levels: ((id: number) => boolean)[] = [
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && newInterest(id) && newArea(id),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && aboveFloor(id) && newInterest(id) && newArea(id),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && newInterest(id),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
@@ -331,11 +339,13 @@ Reply with JSON only, in this exact shape:
       (id) => newKind(id) && aboveFloor(id),
       // Never two of the same kind (better 2 great picks than repeats), unless they asked for one thing
     ];
+    // The Curator's picks go first, but only ones that add a new interest and kind of shop;
+    // then the best-scored items fill in, relaxing one rule at a time
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
       if (chosen.length >= 3 || !scores.has(id) || !fresh(id)) continue;
       // A specific request is already checked by the review, so the Curator's choice stands
-      if (!specificAsk && !levels[2](id)) continue;
+      if (!specificAsk && !levels[0](id)) continue;
       take(id, String(t.reason ?? ""));
     }
     const byScore = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
