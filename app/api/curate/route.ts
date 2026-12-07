@@ -255,7 +255,8 @@ Top picks rules:
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
 
 Gift set rules:
-- Build up to 3 gift sets. Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
+- Build up to 3 gift sets. Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening"). Aim for 3 or 4 products when the budget allows
+- Give the sets variety: each set should center on a different interest or pair of interests (not three PC gaming sets). Several items from the same interest in one set is good (a desk mat + wrist rest + keyboard cable), and so is 2 items from one interest with 2 from another when they share one moment
 - A set is a full gift for the budget: together the products should come to about 60% to 100% of $${plan.budgetMax} (never over it)${cheapAsked ? " (they asked for cheaper, so smaller sets are fine)" : ""}. Pick bigger items for sets rather than several small add-ons
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
