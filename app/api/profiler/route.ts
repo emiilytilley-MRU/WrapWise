@@ -13,6 +13,33 @@ type Idea = {
   isDigital: boolean;
 };
 
+// The feedback refresh button sends this exact request (see the person page)
+const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
+
+function interestCount(interests: unknown): number {
+  if (Array.isArray(interests)) return interests.length;
+  return String(interests ?? "").split(",").map((x) => x.trim()).filter(Boolean).length;
+}
+
+// Safety net for variety: when someone has 3+ interests and didn't ask for one specific thing,
+// no interest gets more than 2 ideas and no search word is shared by more than 2 ideas.
+// This stops one "More like this" (or one strong interest) from taking over every result.
+function keepVariety(request: string, interests: number) {
+  const free = !request || request === FEEDBACK_REQUEST;
+  const perInterest = new Map<string, number>();
+  const perTerm = new Map<string, number>();
+  return (i: Idea) => {
+    if (!free || interests < 3) return true;
+    const key = i.interest.toLowerCase().trim();
+    const terms = [...new Set(i.searchTerms.map((t) => t.toLowerCase().trim()))];
+    if ((perInterest.get(key) ?? 0) >= 2) return false;
+    if (terms.some((t) => (perTerm.get(t) ?? 0) >= 2)) return false;
+    perInterest.set(key, (perInterest.get(key) ?? 0) + 1);
+    for (const t of terms) perTerm.set(t, (perTerm.get(t) ?? 0) + 1);
+    return true;
+  };
+}
+
 export async function POST(req: Request) {
   try {
     const person = await req.json();
@@ -95,7 +122,7 @@ ${request ? `What the user wants this time: ${request}` : ""}
 ${avoid.length ? `Already suggested in earlier searches (suggest different things): ${avoid.join("; ")}` : ""}
 ${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
-${liked.length ? `Gifts the user said "More like this" to (plan ideas in the same spirit: similar kind, style or interest, but not the same item): ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}` : ""}
+${liked.length ? `Gifts the user said "More like this" to: ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}. Treat these as a hint, not the whole plan: use them for AT MOST 2 of the 6 ideas, as a related but DIFFERENT product for the same interest (liked keycaps → a desk mat or wrist rest, not more keycaps). The other ideas must cover their other interests as usual. A "More like this" never overrides the variety rule below.` : ""}
 
 Gift idea rules:
 ${
@@ -104,7 +131,7 @@ ${
 `
     : ""
 }- Give exactly 6 ideas, spread across their interests (1 or 2 each)
-- VARIETY: unless "what the user wants this time" asks for one specific thing, every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
+- VARIETY: unless "what the user wants this time" names one specific product or interest (asking for "more like the gifts I liked" does NOT count), every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
 - Use different storeCategories across the ideas where it makes sense, so the gifts come from different kinds of shops
 - Every idea must come from an interest or wish listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
 - If they have only one or two interests, give 3 different kinds of gifts for each one rather than drifting to unrelated gifts
@@ -163,6 +190,7 @@ Reply with JSON only, in this exact shape:
         isDigital: lastMinute && Boolean(i.isDigital),
       }))
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
+      .filter(keepVariety(request, interestCount(person.interests)))
       .slice(0, 6);
 
     return NextResponse.json({
