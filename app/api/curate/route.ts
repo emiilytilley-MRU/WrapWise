@@ -12,6 +12,8 @@ type Bundle = { items: Product[]; total: number };
 type Review = { id: number; score: number; keep: boolean; note?: string; why?: string };
 
 const MAX_WHY_WORDS = 25;
+// Top picks: up to 5, at least 3 when there are enough different gifts
+const MAX_PICKS = 5;
 const MIN_SCORE = 5; // review score (out of 10) a product needs to be shown
 
 // Lines that could be said about any gift, so they don't count as a real "why"
@@ -161,6 +163,7 @@ Set "keep" to false if the product:
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
+- doesn't suit their style, gender or age by its name: a cute, pastel or cartoon-animal design (like a "Little Bear" or kawaii desk mat) for a man in his 20s, unless their interests or likes point that way. Judge the design words in the name, not just the product type
 - is for the wrong team: if they're a fan of a specific team (like the Edmonton Oilers), team gear must be THAT team's by its name. Another team's gear, or a national team (like Hockey Canada), doesn't count
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
@@ -244,7 +247,7 @@ Products that passed review:
 ${keptList}
 
 Top picks rules:
-- Pick the 3 best products by id from the list above
+- Pick the 4 or 5 best products by id from the list above, each from a different interest where you can (at least 3)
 - If a product clearly matches their wish list, include it in the top picks
 - Prefer small Canadian shops (store names without .ca or .com) over big retailers (store names ending in .ca or .com) when the fit is similar
 - Top picks should feel worth the budget: prefer gifts that use a good part of it (unless the user asked for cheaper). Small add-ons belong in gift sets, not top picks
@@ -255,7 +258,7 @@ Top picks rules:
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
 
 Gift set rules:
-- Build up to 3 gift sets. Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening"). Aim for 3 or 4 products when the budget allows
+- Build 2 or 3 gift sets (at least 1 whenever the products allow). Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening"). Aim for 3 or 4 products when the budget allows
 - Give the sets variety: each set should center on a different interest or pair of interests (not three PC gaming sets). Several items from the same interest in one set is good (a desk mat + wrist rest + keyboard cable), and so is 2 items from one interest with 2 from another when they share one moment
 - A set is a full gift for the budget: together the products should come to about 60% to 100% of $${plan.budgetMax} (never over it)${cheapAsked ? " (they asked for cheaper, so smaller sets are fine)" : ""}. Pick bigger items for sets rather than several small add-ons
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
@@ -281,7 +284,7 @@ Reply with JSON only, in this exact shape:
 
     const curateSchema = s.obj({
       intro: s.str(),
-      topPicks: s.list(s.obj({ id: s.int(), reason: s.str() }), 3),
+      topPicks: s.list(s.obj({ id: s.int(), reason: s.str() }), 5),
       sets: s.list(s.obj({ theme: s.str(), ids: s.list(s.int(), 4), reason: s.str() }), 3),
     });
     const curated = await askGemini(curatePrompt, curateSchema);
@@ -344,7 +347,7 @@ Reply with JSON only, in this exact shape:
     // then the best-scored items fill in, relaxing one rule at a time
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
-      if (chosen.length >= 3 || !scores.has(id) || !fresh(id)) continue;
+      if (chosen.length >= (scores.size >= 10 ? MAX_PICKS : 3) || !scores.has(id) || !fresh(id)) continue;
       // A specific request is already checked by the review, so the Curator's choice stands
       if (!specificAsk && !levels[0](id)) continue;
       take(id, String(t.reason ?? ""));
@@ -355,6 +358,20 @@ Reply with JSON only, in this exact shape:
         if (chosen.length >= 3) break;
         if (fresh(id) && ok(id)) take(id, "");
       }
+    }
+    // Picks 4 and 5: only strong ones (a new interest, a new store, worth the budget), and only when
+    // there are plenty of gifts, so gift sets and More ideas still have enough to work with
+    const extraTarget = byScore.length >= 10 ? MAX_PICKS : 3;
+    for (const ok of levels.slice(0, 3)) {
+      for (const id of byScore) {
+        if (chosen.length >= extraTarget) break;
+        if (fresh(id) && ok(id)) take(id, "");
+      }
+    }
+    // Always at least 3 top picks when there are enough different gifts, even if cheaper
+    for (const id of byScore) {
+      if (chosen.length >= 3) break;
+      if (fresh(id) && newKind(id)) take(id, "");
     }
     const picks = chosen.map((t) => ({
       product: items[t.id],
@@ -377,7 +394,7 @@ Reply with JSON only, in this exact shape:
       if (total > plan.budgetMax) continue;
       // A set has to be a real gift for the budget: at least 40% of it ($66 of $165), unless they
       // asked for cheaper. A $33 set on a $165 budget isn't using the budget.
-      if (!cheapAsked && !specificAsk && total < plan.budgetMax * 0.4) continue;
+      if (!cheapAsked && !specificAsk && total < plan.budgetMax * 0.3) continue;
       // Mixed sets (items from different interests, like tea + a puzzle for "Cozy night in") are
       // allowed, but only after a separate check below confirms every item fits the theme
       const mixed = new Set(ids.map((id) => pickInterest(id)).filter(Boolean)).size > 1;
@@ -427,9 +444,18 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
     // Only keep the "more ideas" that passed review (with their "Why this gift" notes)
     // Cheaper extras that passed review count too (a $25 puzzle or tea sampler is still a good idea),
     // best-scored first
+    // At most 2 per gift idea (not 6 chocolate bars) and 12 in all
+    const perIdeaMore: Record<string, number> = {};
     const approved = [...new Set([...(products ?? []), ...(extras ?? [])].map((p) => indexOf(p)))]
       .filter((id) => scores.has(id))
       .sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0))
+      .filter((id) => {
+        if (chosen.some((c) => c.id === id) || usedInSets.has(id)) return true; // shown above anyway
+        const k = items[id].idea ?? kindOf(id);
+        perIdeaMore[k] = (perIdeaMore[k] ?? 0) + 1;
+        return perIdeaMore[k] <= 2;
+      })
+      .slice(0, 20)
       .map((id) => items[id]);
 
     return NextResponse.json({

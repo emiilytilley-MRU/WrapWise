@@ -94,7 +94,8 @@ export function feedbackRules(
     if (!type) return null;
     if (blockedTypes.has(type)) return `no more ${type}s`;
     if (blockedStoreTypes.has(`${p.store.toLowerCase()}|${type}`)) return "not their style";
-    if (genderCheckTypes.has(type) && p.audience !== theirLabel && p.audience !== "unisex") {
+    // Only skip versions clearly made for someone else; plain items (most desk mats) stay
+    if (genderCheckTypes.has(type) && p.audience && p.audience !== theirLabel && p.audience !== "unisex") {
       return `${type} not clearly made for them`;
     }
     return null;
