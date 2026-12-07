@@ -99,6 +99,46 @@ export const MIN_MATCH_SCORE = 2;
 // A slow or broken store never breaks or stalls the search: it just counts as empty.
 export const PAGE_SIZE = 250;
 
+// ---- Be gentle with stores ----
+// Shopify blocks a server that sends too many requests ("429 Too Many Requests"), which empties every
+// search. So: keep each store's answers for an hour (searches reuse them), and when a store says
+// "too many requests", leave it alone for 10 minutes instead of asking again.
+const CACHE_MS = 60 * 60 * 1000;
+const COOLDOWN_MS = 10 * 60 * 1000;
+const cache = new Map<string, { at: number; data: ShopifyProduct[] }>();
+const coolingDown = new Map<string, number>(); // store domain -> when it can be asked again
+
+function slim(p: ShopifyProduct): ShopifyProduct {
+  // Keep only what matching needs (saves memory when cached)
+  return {
+    title: p.title,
+    handle: p.handle,
+    product_type: p.product_type,
+    tags: p.tags,
+    variants: (p.variants ?? []).map((v) => ({ price: v.price, available: v.available })),
+    images: (p.images ?? []).slice(0, 1).map((i) => ({ src: i.src })),
+  } as ShopifyProduct;
+}
+
+async function storeGet(domain: string, url: string, read: (data: unknown) => ShopifyProduct[], timeoutMs: number) {
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+  if ((coolingDown.get(domain) ?? 0) > Date.now()) return hit?.data ?? [];
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status === 429) {
+      coolingDown.set(domain, Date.now() + COOLDOWN_MS);
+      return hit?.data ?? [];
+    }
+    if (!res.ok) return hit?.data ?? [];
+    const data = read(await res.json()).map(slim);
+    cache.set(url, { at: Date.now(), data });
+    return data;
+  } catch {
+    return hit?.data ?? [];
+  }
+}
+
 export async function loadStores(
   stores: Store[],
   page = 1,
@@ -106,16 +146,13 @@ export async function loadStores(
 ): Promise<Map<string, ShopifyProduct[]>> {
   const results = await Promise.all(
     stores.map(async (store) => {
-      try {
-        const res = await fetch(`https://${store.domain}/products.json?limit=${PAGE_SIZE}&page=${page}`, {
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (!res.ok) return [store.domain, []] as const;
-        const data = await res.json();
-        return [store.domain, (data.products ?? []) as ShopifyProduct[]] as const;
-      } catch {
-        return [store.domain, []] as const;
-      }
+      const items = await storeGet(
+        store.domain,
+        `https://${store.domain}/products.json?limit=${PAGE_SIZE}&page=${page}`,
+        (data) => ((data as { products?: ShopifyProduct[] })?.products ?? []) as ShopifyProduct[],
+        timeoutMs
+      );
+      return [store.domain, items] as const;
     })
   );
   return new Map(results.map(([domain, items]) => [domain, [...items]]));
@@ -125,27 +162,27 @@ export async function loadStores(
 // This reaches the whole catalogue, not just the newest 250 products. Only products the store says are
 // available come back as in stock. A store without this search just returns nothing.
 export async function searchStore(store: Store, query: string, timeoutMs = 5000): Promise<ShopifyProduct[]> {
-  try {
-    const url = `https://${store.domain}/search/suggest.json?q=${encodeURIComponent(query)}&resources[type]=product&resources[limit]=10`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    const found: {
-      title?: string; handle?: string; type?: string; tags?: string[]; price?: string; available?: boolean; image?: string | null;
-    }[] = data?.resources?.results?.products ?? [];
-    return found
-      .filter((p) => p.title && p.handle)
-      .map((p) => ({
-        title: String(p.title),
-        handle: String(p.handle),
-        product_type: p.type ?? "",
-        tags: Array.isArray(p.tags) ? p.tags : [],
-        variants: [{ price: String(p.price ?? "0"), available: p.available === true }],
-        images: p.image ? [{ src: p.image.startsWith("//") ? `https:${p.image}` : p.image }] : [],
-      }));
-  } catch {
-    return [];
-  }
+  const url = `https://${store.domain}/search/suggest.json?q=${encodeURIComponent(query)}&resources[type]=product&resources[limit]=10`;
+  return storeGet(
+    store.domain,
+    url,
+    (data) => {
+      const found: {
+        title?: string; handle?: string; type?: string; tags?: string[]; price?: string; available?: boolean; image?: string | null;
+      }[] = (data as { resources?: { results?: { products?: never[] } } })?.resources?.results?.products ?? [];
+      return found
+        .filter((p) => p.title && p.handle)
+        .map((p) => ({
+          title: String(p.title),
+          handle: String(p.handle),
+          product_type: p.type ?? "",
+          tags: Array.isArray(p.tags) ? p.tags : [],
+          variants: [{ price: String(p.price ?? "0"), available: p.available === true }],
+          images: p.image ? [{ src: p.image.startsWith("//") ? `https:${p.image}` : p.image }] : [],
+        })) as unknown as ShopifyProduct[];
+    },
+    timeoutMs
+  );
 }
 
 // A required word, as its own word or inside a joined-up name ("desk" in "Deskmat"); 4+ letters only

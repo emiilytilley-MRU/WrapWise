@@ -65,9 +65,13 @@ const BAD_TITLE =
 export function cleanTitle(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const t = raw
+    // Codes like "&#x20;" (space) and "&#x7C;" (|) become the real characters
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
     .replace(/&amp;/g, "&")
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/&nbsp;/g, " ")
     .split(/ \| | [-–] (Best Buy|Canadian Tire|Staples|Sephora|Indigo|Sport ?Chek|London Drugs|MEC|Altitude Sports|Canada Computers|Memory Express|Simons|Roots|Aritzia|Lee Valley|Structube|Home Depot|RONA|Michaels|DeSerres|Pet Valu|PetSmart|Toys"?R"?Us|Shoppers Drug Mart|Purdys)\b/i)[0]
     .trim();
   if (t.length < 4 || BAD_TITLE.test(t)) return null;

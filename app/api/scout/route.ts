@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Store } from "@/lib/stores";
-import { DIGITAL_WORDS, PAGE_SIZE, hasWord, hasThemeWord, loadStores, matchStore, isSkippable, searchStore, storeQueries, themeWords, type Product } from "@/lib/shopify";
+import { DIGITAL_WORDS, MIN_MATCH_SCORE, PAGE_SIZE, hasWord, hasThemeWord, loadStores, matchScore, matchStore, isSkippable, searchStore, storeQueries, themeWords, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules, productType } from "@/lib/feedback";
@@ -189,13 +189,25 @@ export async function POST(req: Request) {
     ]);
     for (const [domain, items] of widePage2) catalog.set(domain, [...(catalog.get(domain) ?? []), ...items]);
 
-    // Each store's own search, for each idea's top 2 search terms. This reaches the whole catalogue
-    // (the product list above is only the newest 250), so ideas like "desk mat" find real desk mats.
+    // Each store's own search reaches the whole catalogue (the product list above is only the newest
+    // 250), so ideas like "desk mat" find real desk mats. To keep requests low (stores block servers that
+    // ask too much), it's only used for ideas the product lists didn't cover: 1 search phrase, the idea's
+    // top 3 stores.
+    const covered = (k: number) =>
+      ideaStores[k].some((s) =>
+        (catalog.get(s.domain) ?? []).some(
+          (p) => matchScore(ideas[k].searchTerms, p.title.toLowerCase(), `${p.product_type ?? ""} ${Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? ""}`.toLowerCase()) >= MIN_MATCH_SCORE
+        )
+      );
     const searched = await Promise.all(
       ideas.flatMap((idea, k) =>
-        ideaStores[k].flatMap((s) =>
-          storeQueries(idea.idea, idea.searchTerms).map(async (term) => [s.domain, await searchStore(s, term)] as const)
-        )
+        covered(k)
+          ? []
+          : ideaStores[k].slice(0, 3).flatMap((s) =>
+              storeQueries(idea.idea, idea.searchTerms)
+                .slice(0, 1)
+                .map(async (term) => [s.domain, await searchStore(s, term)] as const)
+            )
       )
     );
     for (const [domain, items] of searched) {
