@@ -161,7 +161,7 @@ Set "keep" to false if the product:
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
 - isn't one specific product (for example a category page, a list of products, or a store page)
-- isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)${
+- isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
       lastMinute || experienceAsked ? " (here, a gift card, class or experience tied to their interests counts as a real gift)" : ""
     }
 - has a title that isn't in English
@@ -303,6 +303,14 @@ Reply with JSON only, in this exact shape:
     const bigOK = (id: number) => lastMinute || !isBig(id) || chosen.filter((c) => isBig(c.id)).length < 1;
     const priceFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.25;
     const worthIt = (id: number) => items[id].price === null || items[id].price! >= priceFloor;
+    // Hard minimum for a top pick (15% of the budget): cheap add-ons like $10 straps go to "More ideas"
+    // and gift sets instead. Fewer top picks is better than a filler one.
+    const hardFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.15;
+    const aboveFloor = (id: number) => items[id].price === null || items[id].price! >= hardFloor;
+    // Spread the picks across their interests (not two tea gifts when they also love plants and puzzles)
+    const pickInterest = (id: number) =>
+      (interestOf.get(items[id].idea ?? "") ?? items[id].idea ?? "").toLowerCase();
+    const newInterest = (id: number) => specificAsk || !chosen.some((c) => pickInterest(c.id) === pickInterest(id));
     const take = (id: number, reason: string) => {
       chosen.push({ id, reason });
       usedStores.add(items[id].store);
@@ -312,18 +320,19 @@ Reply with JSON only, in this exact shape:
     const fresh = (id: number) => !chosen.some((c) => c.id === id);
     const newKind = (id: number) => specificAsk || !usedKinds.has(kindOf(id));
     const levels: ((id: number) => boolean)[] = [
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && newInterest(id),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
       (id) => newKind(id) && worthIt(id),
-      (id) => !usedStores.has(items[id].store) && newKind(id),
-      (id) => newKind(id),
+      (id) => !usedStores.has(items[id].store) && newKind(id) && aboveFloor(id),
+      (id) => newKind(id) && aboveFloor(id),
       // Never two of the same kind (better 2 great picks than repeats), unless they asked for one thing
     ];
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
       if (chosen.length >= 3 || !scores.has(id) || !fresh(id)) continue;
       // A specific request is already checked by the review, so the Curator's choice stands
-      if (!specificAsk && !levels[1](id)) continue;
+      if (!specificAsk && !levels[2](id)) continue;
       take(id, String(t.reason ?? ""));
     }
     const byScore = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
