@@ -14,6 +14,7 @@ export type Product = {
   audience?: string; // who the store made it for ("women", "men", "unisex", "not stated")
   why?: string; // short "Why this gift" note tied to the person's interests
   fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift
+  seen?: boolean; // shown in an earlier search (still allowed, just ranked lower)
 };
 
 export type ShopifyProduct = {
