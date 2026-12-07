@@ -224,7 +224,7 @@ Reply with JSON only, in this exact shape:
       });
     }
 
-    const keptIds = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)).slice(0, 16);
+    const keptIds = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)).slice(0, 20);
     const keptList = keptIds
       .map(
         (id) =>

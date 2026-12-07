@@ -237,9 +237,9 @@ ${
 `
     : ""
 }- If "what the user wants this time" is given, it comes FIRST and wins over every other rule here: every idea must fit it (for example "something for his car" means car gifts, "no makeup" means no makeup ideas, "cheaper options" means ideas well under the budget). Their interests still guide the details, and saved or liked gifts never override it
-- BUDGET: plan ideas that make good use of the budget (most ideas should typically cost about 40% to 100% of it), unless they asked for cheaper. With a big budget, plan bigger gifts (quality gear, a full kit, a set), not small accessories. Small add-ons are fine only as 1 or 2 of the 8 ideas
+- BUDGET: plan ideas that make good use of the budget (most ideas should typically cost about 40% to 100% of it), unless they asked for cheaper. With a big budget, plan bigger gifts (quality gear, a full kit, a set), not small accessories. Small add-ons are fine only as 1 or 2 of the 10 ideas
 - PLAIN WORDS: write each idea as the plain product type in 2 to 4 words, the way shops name products ("bubble bath", "loose leaf tea sampler", "dark chocolate bar set", "plant pot", "watering can", "jigsaw puzzle"). Never add words like luxurious, luxury, artisan, artisanal, premium, gourmet, deluxe, high-end, single origin, handcrafted or elegant: a better gift comes from picking a better product, not from fancier words
-- Give exactly 8 ideas, spread across their interests (1 or 2 each)
+- Give exactly 10 ideas, spread across their interests: at least 1 for EVERY interest listed, then 1 more for the strongest ones
 - Write each idea as a kind of product in plain words ("coiled keyboard cable", "Oilers bottle opener"), never a store's full product name with brand, model or colour
 - VARIETY: unless "what the user wants this time" names one specific product or interest (asking for "more like the gifts I liked" does NOT count), every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
 - Use different storeCategories across the ideas where it makes sense, so the gifts come from different kinds of shops
@@ -254,7 +254,7 @@ ${genderRule}
 
 Our shops (small Canadian shops first; big retailers only fill gaps):
 ${SHOP_MENU}
-- SHOPS: plan ideas these small Canadian shops are known to sell, so real products are found (for example keyboard gear from Deskhero or Mech.land, outdoor gear from Taiga Works or VPO, hockey training gear from HockeyShot, NHL team hoodies, jerseys and hats from Pro Hockey Life, coffee from Phil & Sebastian, puzzles from Cobble Hill). At least 6 of the 8 ideas should fit one of these shops. Only plan something that needs a big retailer (like a specific team's jersey or a book) when it clearly matters to them
+- SHOPS: plan ideas these small Canadian shops are known to sell, so real products are found (for example keyboard gear from Deskhero or Mech.land, outdoor gear from Taiga Works or VPO, hockey training gear from HockeyShot, NHL team hoodies, jerseys and hats from Pro Hockey Life, coffee from Phil & Sebastian, puzzles from Cobble Hill). At least 7 of the 10 ideas should fit one of these shops. Only plan something that needs a big retailer (like a specific team's jersey or a book) when it clearly matters to them
 - isElectronics: true only if the idea is a tech gadget or tech accessory
 - isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode or when they asked for experiences; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
@@ -312,7 +312,7 @@ Reply with JSON only, in this exact shape:
       .filter(limitTasteIdeas(taste, request));
     // Keep 6, covering every interest first (one idea each), then the rest in the AI's order,
     // so an interest listed last (like "jigsaw puzzles") never gets cut
-    const ideas: Idea[] = coverInterests(planned, 6);
+    const ideas: Idea[] = coverInterests(planned, 9);
 
     return NextResponse.json({
       summary: result.summary ?? "",
