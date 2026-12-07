@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   try {
     const { person, plan, products, bundles, extras } = (await req.json()) as {
       person: Record<string, unknown>;
-      plan: { summary: string; budgetMax: number; ideas?: { idea: string; interest: string }[] };
+      plan: { summary: string; budgetMax: number; ideas?: { idea: string; interest: string; storeCategories?: string[] }[] };
       products: Product[];
       bundles: Bundle[];
       extras?: Product[];
