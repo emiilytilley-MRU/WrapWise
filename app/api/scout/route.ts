@@ -383,7 +383,16 @@ export async function POST(req: Request) {
             .catch((e) => `${st.domain} suggest error ${e instanceof Error ? e.message : e}`),
         ])
       );
-      debugLog.push({ probe, catalogSizes: [...catalog.entries()].map(([d, items]) => `${d}: ${items.length}`) });
+      const w = String(debug === true ? "" : debug).toLowerCase();
+      const samples = w
+        ? [...catalog.entries()].flatMap(([d, items]) =>
+            items
+              .filter((p) => p.title.toLowerCase().includes(w))
+              .slice(0, 3)
+              .map((p) => `${d} | ${p.title} | variants ${JSON.stringify(p.variants?.slice(0, 1))} | images ${p.images?.length ?? 0}`)
+          )
+        : [];
+      debugLog.push({ probe, catalogSizes: [...catalog.entries()].map(([d, items]) => `${d}: ${items.length}`), samples });
     }
     return NextResponse.json({
       ...(debug ? { debug: debugLog } : {}),
