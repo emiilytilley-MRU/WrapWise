@@ -81,8 +81,11 @@ export function matchScore(searchTerms: string[], title: string, extra: string):
       else if (hasWord(extra, ws[0])) score += 1;
       continue;
     }
+    const compact = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
     if (hasWord(title, ws.join(" "))) score += 4; // the whole phrase, in order
+    else if (compact(title).includes(compact(term))) score += 4; // written as one word ("Deskmat" for "desk mat")
     else if (ws.every((w) => hasWord(`${title} ${extra}`, w))) score += 3; // every word somewhere
+    else if (compact(`${title} ${extra}`).includes(compact(term))) score += 3;
     else if (hasWord(title, ws[ws.length - 1])) score += 1; // just the main noun
   }
   return score;
@@ -116,6 +119,33 @@ export async function loadStores(
     })
   );
   return new Map(results.map(([domain, items]) => [domain, [...items]]));
+}
+
+// Ask a store's own search for products matching one search term (Shopify's built-in product search).
+// This reaches the whole catalogue, not just the newest 250 products. Only products the store says are
+// available come back as in stock. A store without this search just returns nothing.
+export async function searchStore(store: Store, query: string, timeoutMs = 5000): Promise<ShopifyProduct[]> {
+  try {
+    const url = `https://${store.domain}/search/suggest.json?q=${encodeURIComponent(query)}&resources[type]=product&resources[limit]=10`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const found: {
+      title?: string; handle?: string; type?: string; tags?: string[]; price?: string; available?: boolean; image?: string | null;
+    }[] = data?.resources?.results?.products ?? [];
+    return found
+      .filter((p) => p.title && p.handle)
+      .map((p) => ({
+        title: String(p.title),
+        handle: String(p.handle),
+        product_type: p.type ?? "",
+        tags: Array.isArray(p.tags) ? p.tags : [],
+        variants: [{ price: String(p.price ?? "0"), available: p.available === true }],
+        images: p.image ? [{ src: p.image.startsWith("//") ? `https:${p.image}` : p.image }] : [],
+      }));
+  } catch {
+    return [];
+  }
 }
 
 // Find products in one store that match one gift idea.

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Store } from "@/lib/stores";
-import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
+import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable, searchStore, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules, productType } from "@/lib/feedback";
@@ -188,6 +188,21 @@ export async function POST(req: Request) {
       widen ? loadStores(uniqueStores, 2, PAGE_2_TIMEOUT_MS) : Promise.resolve(new Map()),
     ]);
     for (const [domain, items] of widePage2) catalog.set(domain, [...(catalog.get(domain) ?? []), ...items]);
+
+    // Each store's own search, for each idea's top 2 search terms. This reaches the whole catalogue
+    // (the product list above is only the newest 250), so ideas like "desk mat" find real desk mats.
+    const searched = await Promise.all(
+      ideas.flatMap((idea, k) =>
+        ideaStores[k].flatMap((s) =>
+          idea.searchTerms.slice(0, 2).map(async (term) => [s.domain, await searchStore(s, term)] as const)
+        )
+      )
+    );
+    for (const [domain, items] of searched) {
+      if (items.length === 0) continue;
+      const have = new Set((catalog.get(domain) ?? []).map((p) => p.handle));
+      catalog.set(domain, [...(catalog.get(domain) ?? []), ...items.filter((p) => !have.has(p.handle))]);
+    }
     const allowed = new Set(uniqueStores.map((s) => s.domain));
 
     // Search one idea across its stores, best matches first, at most 2 per store
