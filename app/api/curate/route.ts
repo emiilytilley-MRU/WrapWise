@@ -242,6 +242,7 @@ ${keptList}
 Top picks rules:
 - Pick the 3 best products by id from the list above
 - If a product clearly matches their wish list, include it in the top picks
+- Prefer small Canadian shops (store names without .ca or .com) over big retailers (store names ending in .ca or .com) when the fit is similar
 - Top picks should feel worth the budget: prefer gifts that use a good part of it (unless the user asked for cheaper). Small add-ons belong in gift sets, not top picks
 - Products marked "seen before" were shown in an earlier search. Prefer new products for the top 3; use at most 1 "seen before" product, and only when it's clearly a better fit than the new ones
 - If "what the user wants this time" is given, all 3 picks must fit it first. The variety rule and the saved-gift limits below bend to it (if they asked for keycaps, 3 different keycap sets is right)
@@ -291,7 +292,13 @@ Reply with JSON only, in this exact shape:
     const usedStores = new Set<string>();
     const usedIdeas = new Set<string>();
     const usedKinds = new Set<string>();
-    const kindOf = (id: number) => productType(items[id].title) ?? `item-${id}`;
+    // The kind of gift: the idea it was found for ("gaming mouse"), so two mice from different brands
+    // count as the same kind; the name is only a backup when there's no idea
+    const kindOf = (id: number) =>
+      (items[id].idea ? `idea:${items[id].idea.toLowerCase()}` : null) ?? productType(items[id].title) ?? `item-${id}`;
+    // Small Canadian shops first: at most 1 big-retailer top pick, unless it's last-minute
+    const isBig = (id: number) => items[id].source === "tavily";
+    const bigOK = (id: number) => lastMinute || !isBig(id) || chosen.filter((c) => isBig(c.id)).length < 1;
     const priceFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.25;
     const worthIt = (id: number) => items[id].price === null || items[id].price! >= priceFloor;
     const take = (id: number, reason: string) => {
@@ -303,8 +310,8 @@ Reply with JSON only, in this exact shape:
     const fresh = (id: number) => !chosen.some((c) => c.id === id);
     const newKind = (id: number) => specificAsk || !usedKinds.has(kindOf(id));
     const levels: ((id: number) => boolean)[] = [
-      (id) => !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
-      (id) => !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
       (id) => newKind(id) && worthIt(id),
       (id) => !usedStores.has(items[id].store) && newKind(id),
       (id) => newKind(id),

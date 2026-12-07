@@ -120,6 +120,10 @@ const GONE_META = /out ?of ?stock|\boos\b|discontinued|sold ?out|unavailable/i;
 
 export type Availability = "available" | "unavailable" | "unknown";
 
+// Signs on a product page that it can be bought right now
+const BUYABLE_TEXT =
+  /\b(add to (cart|bag|basket)|buy now|in stock|available online|ships? (in|within|by|free)|free shipping|pick ?up (today|in store|available)|ready for pickup|available for (delivery|pickup|shipping)|get tickets|buy tickets|register now|reserve (a|your) spot|book now)\b/i;
+
 // Works out from a product page whether the product can still be bought
 export function availabilityFromHtml(html: string, status = 200, finalUrl = "", askedUrl = ""): Availability {
   if (status === 404 || status === 410) return "unavailable";
@@ -235,8 +239,16 @@ export async function searchTavily(
         if (!title || preview.isProduct === false) ok = false;
         else if (preview.availability === "unavailable") ok = false;
         else if (preview.availability === "available") ok = price !== null;
-        // Couldn't read the live page: trust it only with a price and no "gone" words anywhere
-        else ok = price !== null && !GONE_TEXT.test(copy) && !MAYBE_GONE_TEXT.test(copy) && !GONE_SCHEMA.test(copy) && !/\bdiscontinued\b/i.test(copy);
+        // Couldn't read the live page: only trust it with a price, clear signs it can be bought
+        // (like "Add to cart" or "In stock"), and no "gone" or "out of stock" words anywhere
+        else
+          ok =
+            price !== null &&
+            BUYABLE_TEXT.test(r.raw_content ?? "") &&
+            !GONE_TEXT.test(copy) &&
+            !MAYBE_GONE_TEXT.test(copy) &&
+            !GONE_SCHEMA.test(copy) &&
+            !/\b(discontinued|sold out|unavailable|out of stock|no longer)\b/i.test(copy);
 
         // Counted as "no longer for sale" only when that's the reason it was dropped
         const gone = !ok && Boolean(title) && preview.isProduct !== false && price !== null;
@@ -262,6 +274,8 @@ export async function searchTavily(
                     ? `gone words: ${copy.match(GONE_TEXT)?.[0]}`
                     : MAYBE_GONE_TEXT.test(copy)
                       ? `maybe-gone words: ${copy.match(MAYBE_GONE_TEXT)?.[0]}`
+                      : !BUYABLE_TEXT.test(r.raw_content ?? "") && preview.availability !== "available"
+                        ? "no sign it can be bought"
                       : GONE_SCHEMA.test(copy)
                         ? "schema out of stock"
                         : "discontinued word";

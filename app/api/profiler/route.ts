@@ -2,7 +2,14 @@ import { productType } from "@/lib/feedback";
 import { DIRECTION_RULES, isSpecificRequest, wantsExperiences } from "@/lib/directions";
 import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
-import { CATEGORY_KEYS } from "@/lib/stores";
+import { CATEGORY_KEYS, SHOPIFY_STORES, TAVILY_RETAILERS } from "@/lib/stores";
+
+// What each store category actually has, so ideas are things our shops really sell
+const SHOP_MENU = CATEGORY_KEYS.map(
+  (c) =>
+    `${c}: ${SHOPIFY_STORES.filter((s) => s.category === c).map((s) => s.name).join(", ")}` +
+    `${TAVILY_RETAILERS[c]?.length ? ` (big retailers, backup only: ${TAVILY_RETAILERS[c].join(", ")})` : ""}`
+).join("\n");
 import { detailHint, relationshipLabel } from "@/lib/occasions";
 
 type Idea = {
@@ -167,6 +174,10 @@ ${genderRule}
 - Skip any interest that doesn't fit the direction (for a coworker, skip beauty and clothing)
 - searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
+
+Our shops (small Canadian shops first; big retailers only fill gaps):
+${SHOP_MENU}
+- SHOPS: plan ideas these small Canadian shops are known to sell, so real products are found (for example keyboard gear from Deskhero or Mech.land, outdoor gear from Taiga Works or VPO, hockey training gear from HockeyShot, coffee from Phil & Sebastian, puzzles from Cobble Hill). At least 6 of the 8 ideas should fit one of these shops. Only plan something that needs a big retailer (like a specific team's jersey or a book) when it clearly matters to them
 - isElectronics: true only if the idea is a tech gadget or tech accessory
 - isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode or when they asked for experiences; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)

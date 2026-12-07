@@ -13,7 +13,11 @@ export const maxDuration = 60;
 const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
 const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
 const EXPERIENCE_SITES = ["eventbrite.ca", "ticketmaster.ca"];
-const MAX_TAVILY_SEARCHES = 6; // big-retailer searches per run (each uses Tavily credits)
+// Big-retailer searches per run (each uses Tavily credits): one per gift idea, each looking at only the
+// 1-2 best-fit big-box stores. Small Canadian shops still come first in the results.
+const MAX_TAVILY_SEARCHES = 6;
+const BIG_STORES_PER_IDEA = 2;
+const MAX_TAVILY_SEARCHES_RUSH = 6;
 const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
 const MAX_PAIRS = 3;
 
@@ -225,9 +229,10 @@ export async function POST(req: Request) {
     // In last-minute mode, digital ideas (gift cards, classes) go first: small shops can't send those
     const needsTavily = ideas
       .map((idea, k) => ({ idea, k, digital: (rush || experiences) && Boolean(idea.isDigital) }))
-      .filter(({ idea, k, digital }) => (widen ? thin.has(k) || digital : rush || digital || thin.has(k) || idea.isElectronics))
+      // Every idea gets a big-box search (1-2 stores each), alongside the small shops
+      .filter(({ k, digital }) => (widen ? thin.has(k) || digital : true))
       .sort((a, b) => Number(b.digital) - Number(a.digital))
-      .slice(0, rush && !widen ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
+      .slice(0, rush ? MAX_TAVILY_SEARCHES_RUSH : MAX_TAVILY_SEARCHES);
 
     // Page 2, only for stores that thin ideas use and whose page 1 was full
     const page2Stores = widen
@@ -246,7 +251,8 @@ export async function POST(req: Request) {
       ...needsTavily.map(async ({ idea, k, digital }) => {
         const domains = [
           ...new Set([
-            ...idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []),
+            // At most 2 big-box stores per gift idea: the best fit for its main category
+            ...interleave(idea.storeCategories.map((c) => TAVILY_RETAILERS[c] ?? [])).slice(0, BIG_STORES_PER_IDEA),
             // Classes, workshops and tickets live on event sites, not shops
             ...(digital && /class|lesson|workshop|ticket|pass|experience|course/i.test(idea.idea) ? EXPERIENCE_SITES : []),
           ]),
