@@ -222,7 +222,7 @@ export default function ShareDialog({ person, occasions, kept, searches, hiddenU
                         <span className="block truncate text-meta font-medium">{i.product.title}</span>
                         <span className="block text-meta text-muted">
                           {storeName(i.product.store)}
-                          {i.product.price !== null && ` · $${i.product.price.toFixed(2)}`}
+                          {i.product.price !== null && ` · ${i.product.priceFrom ? "From " : ""}$${i.product.price.toFixed(2)}`}
                           {i.saved && " · ♥ saved"}
                         </span>
                       </span>

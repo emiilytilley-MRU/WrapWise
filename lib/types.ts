@@ -81,6 +81,7 @@ export type Product = {
   title: string;
   store: string;
   price: number | null;
+  priceFrom?: boolean; // shown as "From $X": several versions, this is the lowest
   url: string;
   image: string | null;
   idea?: string;

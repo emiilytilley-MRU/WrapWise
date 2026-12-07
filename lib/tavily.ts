@@ -138,6 +138,33 @@ function jsonLdPrice(html: string): number | null {
 // like "free shipping on orders over $99", "save $20" or "earn up to $188 CT Money".
 const NOT_PRICE_BEFORE = /(over|orders?|save|saving|off|earn|up to|shipping|free|from|reward|money|bonus|points?|was|reg\.?|regular|min\.?|minimum|spend|get|plus)\s*:?\s*$/i;
 const NOT_PRICE_AFTER = /^\s*(off|ct money|in rewards|back|savings?|or more|\+)/i;
+// The product's own price from a page's text: the first price after the product's name. Pages also
+// list other products ("customers also bought") and shipping amounts, so the first price on the page
+// is often someone else's. Without the name, only a single clear price counts; otherwise none.
+export function titledPrice(text: string, title: string): number | null {
+  if (!text) return null;
+  const name = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2).slice(0, 4);
+  const lower = text.toLowerCase();
+  let at = -1;
+  for (let n = name.length; n >= 2 && at < 0; n--) {
+    const re = new RegExp(name.slice(0, n).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^a-z0-9]+"));
+    const m = re.exec(lower);
+    if (m) at = m.index;
+  }
+  if (at >= 0) return textPrice(text.slice(at, at + 600));
+  const all: number[] = [];
+  const re = /\$\s?(\d[\d,]*(?:\.\d{2})?)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index);
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 16);
+    if (NOT_PRICE_BEFORE.test(before) || NOT_PRICE_AFTER.test(after)) continue;
+    const n = parseFloat(m[1].replace(/,/g, ""));
+    if (n > 0) all.push(n);
+  }
+  return new Set(all).size === 1 ? all[0] : null;
+}
+
 export function textPrice(text: string): number | null {
   const re = /\$\s?(\d[\d,]*(?:\.\d{2})?)/g;
   let m: RegExpExecArray | null;
@@ -284,7 +311,7 @@ export async function searchTavily(
         const copy = `${r.content ?? ""} ${raw}`;
         // Price: the page's own data first. Page text is only a backup: a full copy of the page,
         // never the short search snippet (snippets often show shipping or promo amounts).
-        const fromText = textPrice(raw);
+        const fromText = titledPrice(raw, cleanTitle(r.title) ?? titleFromUrl(r.url) ?? r.title);
         const price = preview.price ?? fromText;
         const title = preview.title ?? cleanTitle(r.title) ?? titleFromUrl(r.url);
         // A known product address beats a page that doesn't label itself as a product

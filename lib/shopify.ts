@@ -5,6 +5,7 @@ export type Product = {
   title: string;
   store: string;
   price: number | null;
+  priceFrom?: boolean; // shown as "From $X": several versions, this is the lowest
   url: string;
   image: string | null;
   source: "shopify" | "tavily";
@@ -24,6 +25,7 @@ export type ShopifyProduct = {
   tags?: string[] | string;
   variants: { price: string; available?: boolean }[];
   images: { src: string }[];
+  priceFrom?: boolean; // only the lowest of several prices is known (store search results)
 };
 
 const STOP_WORDS = new Set([
@@ -117,6 +119,7 @@ function slim(p: ShopifyProduct): ShopifyProduct {
     tags: p.tags,
     variants: (p.variants ?? []).map((v) => ({ price: v.price, available: v.available })),
     images: (p.images ?? []).slice(0, 1).map((i) => ({ src: i.src })),
+    priceFrom: p.priceFrom,
   } as ShopifyProduct;
 }
 
@@ -168,7 +171,7 @@ export async function searchStore(store: Store, query: string, timeoutMs = 5000)
     url,
     (data) => {
       const found: {
-        title?: string; handle?: string; type?: string; tags?: string[]; price?: string; available?: boolean; image?: string | null;
+        title?: string; handle?: string; type?: string; tags?: string[]; price?: string; price_max?: string; available?: boolean; image?: string | null;
       }[] = (data as { resources?: { results?: { products?: never[] } } })?.resources?.results?.products ?? [];
       return found
         .filter((p) => p.title && p.handle)
@@ -178,6 +181,8 @@ export async function searchStore(store: Store, query: string, timeoutMs = 5000)
           product_type: p.type ?? "",
           tags: Array.isArray(p.tags) ? p.tags : [],
           variants: [{ price: String(p.price ?? "0"), available: p.available === true }],
+          // Store search only gives the lowest and highest price, not which one the page shows first
+          priceFrom: Number(p.price_max ?? p.price) > Number(p.price ?? 0),
           images: p.image ? [{ src: p.image.startsWith("//") ? `https:${p.image}` : p.image }] : [],
         })) as unknown as ShopifyProduct[];
     },
@@ -236,7 +241,9 @@ export function matchStore(
     const inStock = (p.variants ?? []).filter((v) => v.available !== false);
     if (inStock.length === 0) continue;
 
-    const price = Math.min(...inStock.map((v) => parseFloat(v.price)));
+    // The price the store page shows by default: its first available version (size, colour...).
+    // Not the cheapest one, which often isn't what people see when they open the link.
+    const price = parseFloat(inStock[0].price);
     if (!(price >= MIN_PRICE) || price > budgetMax) continue; // skips $0, under $5 and over budget
 
     const tags = Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? "";
@@ -260,6 +267,7 @@ export function matchStore(
       title: p.title,
       store: store.name,
       price,
+      ...(p.priceFrom ? { priceFrom: true } : {}),
       url,
       image: p.images[0].src,
       source: "shopify",

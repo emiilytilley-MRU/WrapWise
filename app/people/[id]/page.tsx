@@ -565,6 +565,7 @@ function PersonProfile() {
       image: product.image,
       ...(product.why ? { why: product.why } : {}),
       ...(product.fast ? { fast: product.fast } : {}),
+      ...(product.priceFrom ? { priceFrom: true } : {}),
     };
     const { data, error: keepError } = await supabase
       .from("kept_gifts")
@@ -1522,7 +1523,7 @@ function PersonProfile() {
                           </a>
                           <p className="text-muted">
                             {storeName(k.product.store)}
-                            {k.product.price !== null && ` · $${k.product.price.toFixed(2)}`}
+                            {k.product.price !== null && ` · ${k.product.priceFrom ? "From " : ""}$${k.product.price.toFixed(2)}`}
                             {sharedSaved && k.occasion !== occasion && ` · ${k.occasion}`}
                           </p>
                           <button

@@ -50,7 +50,8 @@ export function GiftIcon({ className = "" }: { className?: string }) {
 
 export default function GiftCard({ product, reason, kept = false, liked = false, onToggleKeep, onLike, onNotForThem }: Props) {
   const [asking, setAsking] = useState(false);
-  const price = product.price !== null ? `$${product.price.toFixed(2)}` : "See price on site";
+  const price =
+    product.price !== null ? `${product.priceFrom ? "From " : ""}$${product.price.toFixed(2)}` : "See price on site";
 
   return (
     <div className="relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition hover:shadow-md">
