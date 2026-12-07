@@ -160,6 +160,7 @@ Set "keep" to false if the product:
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
+- is for the wrong team: if they're a fan of a specific team (like the Edmonton Oilers), team gear must be THAT team's by its name. Another team's gear, or a national team (like Hockey Canada), doesn't count
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
       lastMinute || experienceAsked ? " (here, a gift card, class or experience tied to their interests counts as a real gift)" : ""
@@ -301,7 +302,7 @@ Reply with JSON only, in this exact shape:
     const kindOf = (id: number) =>
       (items[id].idea ? `idea:${items[id].idea.toLowerCase()}` : null) ?? productType(items[id].title) ?? `item-${id}`;
     // Small Canadian shops first: at most 1 big-retailer top pick, unless it's last-minute
-    const isBig = (id: number) => items[id].source === "tavily";
+    const isBig = (id: number) => items[id].source === "tavily" || items[id].bigStore === true;
     const bigOK = (id: number) => lastMinute || !isBig(id) || chosen.filter((c) => isBig(c.id)).length < 1;
     const priceFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.25;
     const worthIt = (id: number) => items[id].price === null || items[id].price! >= priceFloor;

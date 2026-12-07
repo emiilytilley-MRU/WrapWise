@@ -1,5 +1,6 @@
 // audience: who the store mainly sells to, so we can skip it when it clearly won't fit
-export type Store = { name: string; domain: string; category: string; audience?: "women" | "men" };
+// chain: a big store or chain (not a small shop), even though it runs on Shopify
+export type Store = { name: string; domain: string; category: string; audience?: "women" | "men"; chain?: boolean };
 
 export const CATEGORY_KEYS = [
   "beauty", "fashion", "books", "sports", "tech", "grooming", "home",
@@ -54,7 +55,7 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Mika Yoga Wear", domain: "mikayogawear.com", category: "sports", audience: "women" },
   { name: "HockeyShot", domain: "hockeyshot.ca", category: "sports" },
   // Canadian hockey chain on Shopify: NHL team gear (jerseys, hoodies, hats) with live prices and stock
-  { name: "Pro Hockey Life", domain: "www.prohockeylife.com", category: "sports" },
+  { name: "Pro Hockey Life", domain: "www.prohockeylife.com", category: "sports", chain: true },
   { name: "Halfmoon", domain: "shophalfmoon.com", category: "sports" },
   { name: "Lolë", domain: "www.lolelife.com", category: "sports", audience: "women" },
 

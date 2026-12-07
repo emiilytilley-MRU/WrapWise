@@ -87,6 +87,7 @@ export type Product = {
   image: string | null;
   idea?: string;
   shipNote?: string;
+  bigStore?: boolean; // from a big store or chain (not a small shop)
   audience?: string;
   why?: string; // short "Why this gift" note tied to the person's interests
   fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift

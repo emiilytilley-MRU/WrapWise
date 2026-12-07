@@ -13,6 +13,7 @@ export type Product = {
   score: number;
   idea?: string;
   shipNote?: string;
+  bigStore?: boolean; // from a big store or chain (not a small shop)
   audience?: string; // who the store made it for ("women", "men", "unisex", "not stated")
   why?: string; // short "Why this gift" note tied to the person's interests
   fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift
@@ -254,8 +255,9 @@ export function matchStore(
     const title = p.title.toLowerCase();
     const extra = `${tags} ${p.product_type ?? ""}`.toLowerCase();
 
-    // If the idea is themed (like hockey), the product must actually mention the theme
-    if (mustInclude.length > 0 && !mustInclude.some((w) => hasThemeWord(`${title} ${extra}`, w))) continue;
+    // If the idea is themed (like the Oilers), the product's NAME must say so. Store tags are too loose
+    // ("NHL" on a Hockey Canada hoodie), so only the name and product type count.
+    if (mustInclude.length > 0 && !mustInclude.some((w) => hasThemeWord(`${title} ${p.product_type ?? ""}`, w))) continue;
 
     const score = matchScore(searchTerms, title, extra);
     if (score < MIN_MATCH_SCORE) continue;
@@ -273,6 +275,7 @@ export function matchStore(
       price,
       ...(p.priceFrom ? { priceFrom: true } : {}),
       ...(wasPrice ? { wasPrice } : {}),
+      ...(store.chain ? { bigStore: true } : {}),
       url,
       image: p.images[0].src,
       source: "shopify",

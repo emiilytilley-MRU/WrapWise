@@ -377,7 +377,14 @@ export async function POST(req: Request) {
         return anyKind[type] <= 3;
       })
       .map((p) =>
-        rush && p.source === "shopify" ? { ...p, shipNote: "Ships from a small online shop. Check delivery time." } : p
+        rush && p.source === "shopify"
+          ? {
+              ...p,
+              shipNote: p.bigStore
+                ? "Check shipping and in-store pickup on their site."
+                : "Ships from a small online shop. Check delivery time.",
+            }
+          : p
       );
 
     const bundles = makeBundles(all.filter((p) => p.source === "shopify"), budgetMax);
