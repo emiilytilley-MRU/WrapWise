@@ -3,7 +3,7 @@ import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Sto
 import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
-import { feedbackRules } from "@/lib/feedback";
+import { feedbackRules, productType } from "@/lib/feedback";
 
 export const maxDuration = 60;
 
@@ -80,6 +80,15 @@ export async function POST(req: Request) {
     const shownUrls = urls(skip?.shown);
     const dislikedUrls = urls(skip?.disliked);
     for (const u of urls(excludeUrls)) if (!receivedUrls.has(u) && !dislikedUrls.has(u)) shownUrls.add(u);
+    // Saved (♡) and "More like this" gifts: never show the exact same item again
+    const savedItems: { title: string; url: string }[] = Array.isArray(skip?.saved) ? skip.saved : [];
+    const sameName = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const savedNames = new Set(savedItems.map((x) => sameName(String(x.title ?? ""))).filter(Boolean));
+    for (const x of savedItems) if (x?.url && !receivedUrls.has(String(x.url))) shownUrls.add(String(x.url));
+    // ...and at most 2 products of the same kind as a saved gift, so one kind never takes over
+    const savedTypes = new Set(
+      savedItems.map((x) => productType(String(x.title ?? ""))).filter((t): t is string => Boolean(t))
+    );
     const skipped = { received: new Set<string>(), shown: new Set<string>(), disliked: new Set<string>() };
     const notExcluded = (p: { url: string }) => {
       const why = receivedUrls.has(p.url)
@@ -261,6 +270,7 @@ export async function POST(req: Request) {
 
     // Combine so every idea is represented, with no duplicates, and no store taking over the results
     const seen = new Set<string>();
+    const sameKindAsSaved: Record<string, number> = {};
     const fromStore: Record<string, number> = {};
     const combined = interleave(perIdea).filter((p) => {
       fromStore[p.store] = (fromStore[p.store] ?? 0) + 1;
@@ -281,6 +291,17 @@ export async function POST(req: Request) {
         if (seen.has(p.url)) return false;
         seen.add(p.url);
         return true;
+      })
+      .filter((p) => {
+        // Same product as a saved one, under a different link
+        if (savedNames.has(sameName(p.title))) {
+          skipped.shown.add(p.url);
+          return false;
+        }
+        const type = productType(p.title);
+        if (!type || !savedTypes.has(type)) return true;
+        sameKindAsSaved[type] = (sameKindAsSaved[type] ?? 0) + 1;
+        return sameKindAsSaved[type] <= 2;
       })
       .map((p) =>
         rush && p.source === "shopify" ? { ...p, shipNote: "Ships from a small online shop. Check delivery time." } : p
