@@ -82,7 +82,7 @@ export async function POST(req: Request) {
             .join("; ")}`
         : "") +
       (liked.length
-        ? `\nGifts the user said "More like this" to (favour products similar to these): ${liked
+        ? `\nGifts the user said "More like this" to (at most 1 of the 3 picks may be similar to these; the others still cover different interests): ${liked
             .slice(-10)
             .map((f) => f.title)
             .join("; ")}`
