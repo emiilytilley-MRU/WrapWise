@@ -253,6 +253,8 @@ export function matchStore(
 
     const tags = Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? "";
     const title = p.title.toLowerCase();
+    // Cart add-ons and placeholders ("DO NOT ORDER SEPARATELY", "add-on", deposits) aren't real gifts
+    if (/do not (order|remove)|add[- ]on\b|\bdeposit\b|\bplaceholder\b|shipping protection|^_/.test(title)) continue;
     const extra = `${tags} ${p.product_type ?? ""}`.toLowerCase();
 
     // If the idea is themed (like the Oilers), the product's NAME must say so. Store tags are too loose

@@ -3,6 +3,7 @@ import { askGemini, s } from "@/lib/gemini";
 import type { Product } from "@/lib/shopify";
 import { detailHint, relationshipLabel } from "@/lib/occasions";
 import { productType } from "@/lib/feedback";
+import { SHOPIFY_STORES } from "@/lib/stores";
 import { DIRECTION_RULES, isSpecificRequest, wantsCheaper, wantsExperiences } from "@/lib/directions";
 
 export const maxDuration = 60;
@@ -223,7 +224,7 @@ Reply with JSON only, in this exact shape:
       });
     }
 
-    const keptIds = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)).slice(0, 16);
+    const keptIds = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)).slice(0, 20);
     const keptList = keptIds
       .map(
         (id) =>
@@ -254,7 +255,8 @@ Top picks rules:
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
 
 Gift set rules:
-- Build up to 3 gift sets. Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
+- Build up to 3 gift sets. Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening"). Aim for 3 or 4 products when the budget allows
+- Give the sets variety: each set should center on a different interest or pair of interests (not three PC gaming sets). Several items from the same interest in one set is good (a desk mat + wrist rest + keyboard cable), and so is 2 items from one interest with 2 from another when they share one moment
 - A set is a full gift for the budget: together the products should come to about 60% to 100% of $${plan.budgetMax} (never over it)${cheapAsked ? " (they asked for cheaper, so smaller sets are fine)" : ""}. Pick bigger items for sets rather than several small add-ons
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
@@ -314,6 +316,11 @@ Reply with JSON only, in this exact shape:
     const pickInterest = (id: number) =>
       (interestOf.get(items[id].idea ?? "") ?? items[id].idea ?? "").toLowerCase();
     const newInterest = (id: number) => specificAsk || !chosen.some((c) => pickInterest(c.id) === pickInterest(id));
+    // The kind of shop a pick comes from (tech, sports, outdoor...). Different interests like "PC gaming"
+    // and "desk setup" can still all be keyboard-shop items, so top picks spread across shop types first.
+    const storeArea = new Map(SHOPIFY_STORES.map((st) => [st.name, st.category] as [string, string]));
+    const areaOf = (id: number) => storeArea.get(items[id].store) ?? `idea:${pickInterest(id)}`;
+    const newArea = (id: number) => specificAsk || !chosen.some((c) => areaOf(c.id) === areaOf(id));
     const take = (id: number, reason: string) => {
       chosen.push({ id, reason });
       usedStores.add(items[id].store);
@@ -323,6 +330,8 @@ Reply with JSON only, in this exact shape:
     const fresh = (id: number) => !chosen.some((c) => c.id === id);
     const newKind = (id: number) => specificAsk || !usedKinds.has(kindOf(id));
     const levels: ((id: number) => boolean)[] = [
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && newInterest(id) && newArea(id),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && aboveFloor(id) && newInterest(id) && newArea(id),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && newInterest(id),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
       (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
@@ -331,11 +340,13 @@ Reply with JSON only, in this exact shape:
       (id) => newKind(id) && aboveFloor(id),
       // Never two of the same kind (better 2 great picks than repeats), unless they asked for one thing
     ];
+    // The Curator's picks go first, but only ones that add a new interest and kind of shop;
+    // then the best-scored items fill in, relaxing one rule at a time
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
       if (chosen.length >= 3 || !scores.has(id) || !fresh(id)) continue;
       // A specific request is already checked by the review, so the Curator's choice stands
-      if (!specificAsk && !levels[2](id)) continue;
+      if (!specificAsk && !levels[0](id)) continue;
       take(id, String(t.reason ?? ""));
     }
     const byScore = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));

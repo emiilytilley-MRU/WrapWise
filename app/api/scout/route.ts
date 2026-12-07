@@ -10,12 +10,12 @@ export const maxDuration = 60;
 
 // Normal search vs. the automatic top-up ("widen"), which runs only when too few gifts pass review
 // perStore: the most products any one store can have in a search's results (keeps them varied)
-const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
+const NORMAL = { storesPerIdea: 6, maxStores: 24, perIdea: 5, perStore: 3, soloShare: 0.3 };
 const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
 const EXPERIENCE_SITES = ["eventbrite.ca", "ticketmaster.ca"];
 // Big-retailer searches per run (each uses Tavily credits): one per gift idea, each looking at only the
 // 1-2 best-fit big-box stores. Small Canadian shops still come first in the results.
-const MAX_TAVILY_SEARCHES = 6;
+const MAX_TAVILY_SEARCHES = 9;
 const BIG_STORES_PER_IDEA = 2;
 const MAX_TAVILY_SEARCHES_RUSH = 6;
 const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
@@ -193,17 +193,22 @@ export async function POST(req: Request) {
     // 250), so ideas like "desk mat" find real desk mats. To keep requests low (stores block servers that
     // ask too much), it's only used for ideas the product lists didn't cover: 1 search phrase, the idea's
     // top 3 stores.
+    // An idea counts as covered only with 4+ matches; thin ideas (1-3 matches) search the stores too,
+    // so results have enough to choose from
     const covered = (k: number) =>
-      ideaStores[k].some((s) =>
-        (catalog.get(s.domain) ?? []).some(
-          (p) => matchScore(ideas[k].searchTerms, p.title.toLowerCase(), `${p.product_type ?? ""} ${Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? ""}`.toLowerCase()) >= MIN_MATCH_SCORE
-        )
-      );
+      ideaStores[k].reduce(
+        (n, s) =>
+          n +
+          (catalog.get(s.domain) ?? []).filter(
+            (p) => matchScore(ideas[k].searchTerms, p.title.toLowerCase(), `${p.product_type ?? ""} ${Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? ""}`.toLowerCase()) >= MIN_MATCH_SCORE
+          ).length,
+        0
+      ) >= 4;
     const searched = await Promise.all(
       ideas.flatMap((idea, k) =>
         covered(k)
           ? []
-          : ideaStores[k].slice(0, 3).flatMap((s) =>
+          : ideaStores[k].slice(0, 4).flatMap((s) =>
               storeQueries(idea.idea, idea.searchTerms)
                 .slice(0, 1)
                 .map(async (term) => [s.domain, await searchStore(s, term)] as const)
