@@ -373,6 +373,12 @@ Reply with JSON only, in this exact shape:
       if (chosen.length >= 3) break;
       if (fresh(id) && newKind(id)) take(id, "");
     }
+    // Still under 3 (every gift came from 1-2 ideas): a different store's version, if it's not the
+    // same product type as a pick already chosen from that store
+    for (const id of byScore) {
+      if (chosen.length >= 3) break;
+      if (fresh(id) && !usedStores.has(items[id].store) && aboveFloor(id)) take(id, "");
+    }
     const picks = chosen.map((t) => ({
       product: items[t.id],
       reason: cleanWhy(t.reason) || items[t.id].why || "",
@@ -439,6 +445,37 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
         total: Math.round(d.total * 100) / 100,
       });
       if (sets.length >= 3) break;
+    }
+
+    // No set from the Curator: build one from leftover gifts for the same interest (different kinds,
+    // like a mouse + keycaps for PC gaming), best-scored first, 30% to 100% of the budget
+    if (sets.length === 0 && !cheapAsked) {
+      const left = byScore.filter((id) => !usedInSets.has(id) && items[id].price !== null);
+      const byInterest = new Map<string, number[]>();
+      for (const id of left) byInterest.set(pickInterest(id), [...(byInterest.get(pickInterest(id)) ?? []), id]);
+      for (const [interest, ids] of byInterest) {
+        const pick: number[] = [];
+        let total = 0;
+        for (const id of ids) {
+          const kind = productType(items[id].title) ?? items[id].idea ?? `item-${id}`;
+          if (pick.some((p) => (productType(items[p].title) ?? items[p].idea ?? `item-${p}`) === kind)) continue;
+          if (total + (items[id].price ?? 0) > plan.budgetMax) continue;
+          pick.push(id);
+          total += items[id].price ?? 0;
+          if (pick.length >= 3) break;
+        }
+        if (pick.length >= 2 && total >= plan.budgetMax * 0.3 && interest) {
+          pick.forEach((id) => usedInSets.add(id));
+          const name = interest.replace(/\b\w/g, (c) => c.toUpperCase());
+          sets.push({
+            theme: `${name} Set`,
+            reason: `A few ${interest} gifts that go together for ${person.name}.`,
+            items: pick.map((id) => items[id]),
+            total: Math.round(total * 100) / 100,
+          });
+          break;
+        }
+      }
     }
 
     // Only keep the "more ideas" that passed review (with their "Why this gift" notes)
