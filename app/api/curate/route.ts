@@ -105,7 +105,7 @@ export async function POST(req: Request) {
             .join("; ")}`
         : "") +
       (taste.length
-        ? `\nGifts the user saved or marked "More like this" for them (their taste): ${taste.join("; ")}. Use this as a light hint only: at most 1 of the 3 picks may be the same kind of product, and only if it's clearly different from these; the others still cover different interests.`
+        ? `\nGifts the user saved or marked "More like this" for them (their taste): ${taste.join("; ")}. This is a light hint about their taste, never a reason to drop a product in review. When picking the top 3: at most 1 may be the same kind of product, and only if it's clearly different from these; the others still cover different interests.`
         : "");
     const about = `Name: ${person.name}
 Relationship: ${relationshipLabel(String(person.relationship ?? ""), person.relationship_detail as string | null)}${
@@ -245,7 +245,7 @@ Top picks rules:
 - Prefer small Canadian shops (store names without .ca or .com) over big retailers (store names ending in .ca or .com) when the fit is similar
 - Top picks should feel worth the budget: prefer gifts that use a good part of it (unless the user asked for cheaper). Small add-ons belong in gift sets, not top picks
 - Products marked "seen before" were shown in an earlier search. Prefer new products for the top 3; use at most 1 "seen before" product, and only when it's clearly a better fit than the new ones
-- If "what the user wants this time" is given, all 3 picks must fit it first. The variety rule and the saved-gift limits below bend to it (if they asked for keycaps, 3 different keycap sets is right)
+- If "what the user wants this time" is given, all 3 picks must fit it first. The variety rule and the saved-gift limits bend to it (if they asked for keycaps, 3 different keycap sets is right)
 - VARIETY: the 3 picks must be 3 DIFFERENT KINDS of gift (not three accessories, not three bags) from 3 DIFFERENT STORES where the list allows, and cover different interests
 - For each, write one short, natural sentence (under ${MAX_WHY_WORDS} words) about why it fits ${person.name}, talking about them by name or as he, she or they (never "you" or "your"), naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it

@@ -8,7 +8,7 @@ import { CATEGORY_KEYS, SHOPIFY_STORES, TAVILY_RETAILERS } from "@/lib/stores";
 const SHOP_MENU = CATEGORY_KEYS.map(
   (c) =>
     `${c}: ${SHOPIFY_STORES.filter((s) => s.category === c).map((s) => s.name).join(", ")}` +
-    `${TAVILY_RETAILERS[c]?.length ? ` (big retailers, backup only: ${TAVILY_RETAILERS[c].join(", ")})` : ""}`
+    `${TAVILY_RETAILERS[c]?.length ? ` (big retailers, backup only: ${TAVILY_RETAILERS[c].slice(0, 2).join(", ")})` : ""}`
 ).join("\n");
 import { detailHint, relationshipLabel } from "@/lib/occasions";
 
