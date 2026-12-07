@@ -29,6 +29,8 @@ const PRODUCT_URL: Record<string, RegExp> = {
   "shoppersdrugmart.ca": /\/p\//i,
   "altitude-sports.com": /\/p\//i,
   "canadacomputers.com": /\/(product|en\/[^/]+\/\d+)/i,
+  // Lee Valley items end in a number then the name (/45669-felco-number-2-classic-pruner); categories don't
+  "leevalley.com": /\/\d{4,}-[^/?#]+\/?(\?|#|$)/i,
 };
 const LISTING_URL =
   /\/(category|categories|c|collections?|search|brands?|shop-by[^/]*|deals?|sale|clearance|gifts?|gift-ideas|lp|list|lists|browse|departments?|pages|blogs?|articles?|stores?|help|flyer|promotions?)(\/|$|\?)|[?&](q|query|search|text)=/i;
@@ -75,6 +77,9 @@ export function cleanTitle(raw: string | null | undefined): string | null {
     .split(/ \| | [-–] (Best Buy|Canadian Tire|Staples|Sephora|Indigo|Sport ?Chek|London Drugs|MEC|Altitude Sports|Canada Computers|Memory Express|Simons|Roots|Aritzia|Lee Valley|Structube|Home Depot|RONA|Michaels|DeSerres|Pet Valu|PetSmart|Toys"?R"?Us|Shoppers Drug Mart|Purdys)\b/i)[0]
     .trim();
   if (t.length < 4 || BAD_TITLE.test(t)) return null;
+  // A list of plural product types is a category page ("Hand & Pole Pruners, Pruning Shears, Pruning Saws")
+  const parts = t.split(/\s*,\s*/);
+  if (parts.length >= 3 && parts.every((x) => /s\b/i.test(x.split(/\s+/).pop() ?? ""))) return null;
   return t;
 }
 
@@ -360,6 +365,16 @@ export async function searchTavily(
             !GONE_SCHEMA.test(copy) &&
             !/\b(discontinued|sold out|unavailable|out of stock|no longer)\b/i.test(copy);
 
+        // A page listing many products (a category page like Lee Valley's "Pruning & Cutting Tools" or a
+        // Purdys collection) has lots of prices and "Add to cart" buttons. Only a page we know is one
+        // product (its own data says so, or a known product address) skips this check.
+        const listing =
+          !knownProduct &&
+          preview.isProduct !== true &&
+          ((raw.match(/\badd to (cart|bag|basket)\b/gi)?.length ?? 0) >= 3 ||
+            new Set(raw.match(/\$\s?\d+(?:\.\d{2})/g) ?? []).size >= 8);
+        if (listing) ok = false;
+
         // Counted as "no longer for sale" only when that's the reason it was dropped
         const gone = !ok && Boolean(title) && preview.isProduct !== false && price !== null;
         const product = {
@@ -374,7 +389,9 @@ export async function searchTavily(
           score: 1,
         } as Product;
         if (!ok) {
-          const why = !title
+          const why = listing
+            ? "page lists many products"
+            : !title
             ? "no product title"
             : preview.isProduct === false
               ? "page isn't a product"
