@@ -259,7 +259,8 @@ function PersonProfile() {
     // Conditional: how much time is left changes what the agents look for
     const t = timingFor(occasion, person.occasion_settings);
     const timing = t ? { daysLeft: t.daysLeft, urgency: t.urgency, needBy: formatDay(t.needBy) } : null;
-    const lastMinute = lastMinuteChoice ?? (t?.urgency === "rush" || t?.urgency === "late");
+    // Automatic: on when the order-by date is close, or the occasion itself is a week or less away
+    const lastMinute = lastMinuteChoice ?? (t?.urgency === "rush" || t?.urgency === "late" || (t !== null && t.daysUntilOccasion <= 7));
     // Conditional: with wrapping on, the gift budget is the budget minus the wrap allowance,
     // so the gift plus wrapping never goes over the budget
     const fullBudget = budgetFor(person, occasion);
@@ -727,7 +728,10 @@ function PersonProfile() {
   const steps = STEPS.filter((s) => (s.key !== "wrap" || currentWrap > 0) && (s.key !== "more" || lookingFurther));
   const stepIndex = step ? steps.findIndex((s) => s.key === step) : -1;
   const currentTiming = isAllSaved ? null : timingFor(occasion, person.occasion_settings);
-  const autoLastMinute = currentTiming?.urgency === "rush" || currentTiming?.urgency === "late";
+  const autoLastMinute =
+    currentTiming?.urgency === "rush" ||
+    currentTiming?.urgency === "late" ||
+    (currentTiming != null && currentTiming.daysUntilOccasion <= 7);
   const lastMinuteOn = lastMinuteChoice ?? autoLastMinute;
   const visiblePicks = (active?.picks ?? []).filter((p) => !hiddenUrls.has(p.product.url));
   const visibleSets = (active?.sets ?? []).filter((set) => set.items.every((p) => !hiddenUrls.has(p.url)));
