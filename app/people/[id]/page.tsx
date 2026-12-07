@@ -43,8 +43,6 @@ const REFINES = [
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
-// What "Refresh with my feedback" asks the agents for
-const FEEDBACK_REQUEST = "more like the gifts I liked, and nothing like the ones I hid";
 
 // How many recent searches' items are hidden from a new search
 const RECENT_SEARCHES = 2;
@@ -566,6 +564,7 @@ function PersonProfile() {
       ...(product.why ? { why: product.why } : {}),
       ...(product.fast ? { fast: product.fast } : {}),
       ...(product.priceFrom ? { priceFrom: true } : {}),
+      ...(product.wasPrice ? { wasPrice: product.wasPrice } : {}),
     };
     const { data, error: keepError } = await supabase
       .from("kept_gifts")
@@ -696,8 +695,6 @@ function PersonProfile() {
   const hiddenUrls = new Set((person.feedback ?? []).filter((f) => !isLike(f)).map((f) => f.url));
   const likedUrls = new Set((person.feedback ?? []).filter(isLike).map((f) => f.url));
   const occasionFeedback = (person.feedback ?? []).filter((f) => f.occasion === occasion);
-  const likeCount = occasionFeedback.filter(isLike).length;
-  const hideCount = occasionFeedback.length - likeCount;
   // "More ideas" leaves out anything already shown in top picks or gift sets
   const shownUrls = new Set([
     ...(active?.picks ?? []).map((p) => p.product.url),
@@ -1286,35 +1283,16 @@ function PersonProfile() {
                             <span className="block">♡ keeps a gift on {firstName}&apos;s saved list.</span>
                             <span className="block">More like this helps WrapWise find similar gifts.</span>
                             <span className="block">Less like this hides it and tells WrapWise why.</span>
-                            <span className="block">Refresh runs a new search using your feedback.</span>
+                            <span className="block">Find new ideas runs a new search that uses all of this.</span>
                           </InfoTip>
                         </h3>
-                        <button
-                          onClick={() => {
-                            setRequest(FEEDBACK_REQUEST);
-                            runSearch(FEEDBACK_REQUEST);
-                          }}
-                          disabled={step !== null || occasionFeedback.length === 0}
-                          title={occasionFeedback.length === 0 ? "Mark a gift More like this or Less like this first" : undefined}
-                          className="inline-flex items-center gap-2 rounded-full border border-brand px-4 py-1.5 text-meta font-medium text-brand hover:bg-brand/5 disabled:cursor-not-allowed disabled:border-line disabled:text-muted disabled:hover:bg-transparent"
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                            <path d="M20 11a8 8 0 0 0-14.7-4.4L4 8" />
-                            <path d="M4 4v4h4" />
-                            <path d="M4 13a8 8 0 0 0 14.7 4.4L20 16" />
-                            <path d="M20 20v-4h-4" />
-                          </svg>
-                          Refresh with my feedback
-                          {occasionFeedback.length > 0 && (
-                            <span className="text-muted">
-                              ({[likeCount ? `${likeCount} liked` : "", hideCount ? `${hideCount} hidden` : ""].filter(Boolean).join(", ")})
-                            </span>
-                          )}
-                        </button>
                       </div>
                       {active.intro && visiblePicks.length > 0 && <p className="mt-1 text-muted">{active.intro}</p>}
-                      {visiblePicks.length === 0 && (
-                        <p className="mt-2 text-muted">You&apos;ve hidden these picks. Refresh to get new ones based on your feedback.</p>
+                      {visiblePicks.length === 0 && (active.picks?.length ?? 0) > 0 && (
+                        <p className="mt-2 text-muted">You&apos;ve hidden these picks. Click Find new ideas for new ones based on your feedback.</p>
+                      )}
+                      {visiblePicks.length === 0 && (active.picks?.length ?? 0) === 0 && (
+                        <p className="mt-2 text-muted">No top picks this time, but the ideas below passed review. Find new ideas tries again.</p>
                       )}
                       {visiblePicks.length > 0 && (
                         <div className="mt-4 grid gap-5 sm:grid-cols-3">
