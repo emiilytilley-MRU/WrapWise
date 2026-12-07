@@ -371,6 +371,20 @@ export async function POST(req: Request) {
     // Cheaper items aren't shown alone, but the Curator can use them in themed gift sets
     const extras = all.filter((p) => p.price !== null && p.price < budgetMax * cfg.soloShare);
 
+    if (debug) {
+      // Check how a few stores answer right now (status codes), to spot rate limits or blocks
+      const probe = await Promise.all(
+        uniqueStores.slice(0, 4).flatMap((st) => [
+          fetch(`https://${st.domain}/products.json?limit=1`, { signal: AbortSignal.timeout(5000) })
+            .then((r) => `${st.domain} products.json ${r.status}`)
+            .catch((e) => `${st.domain} products.json error ${e instanceof Error ? e.message : e}`),
+          fetch(`https://${st.domain}/search/suggest.json?q=gift&resources[type]=product`, { signal: AbortSignal.timeout(5000) })
+            .then((r) => `${st.domain} suggest ${r.status}`)
+            .catch((e) => `${st.domain} suggest error ${e instanceof Error ? e.message : e}`),
+        ])
+      );
+      debugLog.push({ probe, catalogSizes: [...catalog.entries()].map(([d, items]) => `${d}: ${items.length}`) });
+    }
     return NextResponse.json({
       ...(debug ? { debug: debugLog } : {}),
       products: singles,
