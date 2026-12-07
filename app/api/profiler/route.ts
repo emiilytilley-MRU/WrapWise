@@ -2,7 +2,33 @@ import { productType } from "@/lib/feedback";
 import { DIRECTION_RULES, isSpecificRequest, wantsExperiences } from "@/lib/directions";
 import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
-import { CATEGORY_KEYS } from "@/lib/stores";
+import { CATEGORY_KEYS, SHOPIFY_STORES, TAVILY_RETAILERS } from "@/lib/stores";
+
+// What each category's small shops actually sell (so "books" isn't read as novels)
+const CATEGORY_SELLS: Record<string, string> = {
+  beauty: "skincare, makeup, bath and body, essential oils",
+  fashion: "clothing, shoes, bags, outerwear",
+  books: "stationery, fountain pens, notebooks, journals, art prints (novels and books only from big retailers)",
+  sports: "boxing gear, home fitness equipment, yoga and activewear, hockey training gear",
+  tech: "phone cases, mechanical keyboards, keycaps, desk mats, keyboard and desk accessories",
+  grooming: "beard care, shaving, skincare for men",
+  home: "candles, furniture and decor, kitchen tools and cookware, beeswax wraps, bedding",
+  food: "coffee, tea, chocolate, spices, sauces and preserves",
+  jewellery: "jewellery",
+  games: "board games, jigsaw puzzles, toys",
+  plants: "houseplants, planters, plant care",
+  art: "art supplies (paint, sketchbooks, markers)",
+  outdoor: "camping, hiking gear, hammocks",
+  baby: "baby clothes and gear",
+  pets: "pet clothing, toys and accessories",
+};
+
+// What each store category actually has, so ideas are things our shops really sell
+const SHOP_MENU = CATEGORY_KEYS.map(
+  (c) =>
+    `${c} [${CATEGORY_SELLS[c] ?? c}]: ${SHOPIFY_STORES.filter((s) => s.category === c).map((s) => s.name).join(", ")}` +
+    `${TAVILY_RETAILERS[c]?.length ? ` (big retailers, backup only: ${TAVILY_RETAILERS[c].slice(0, 2).join(", ")})` : ""}`
+).join("\n");
 import { detailHint, relationshipLabel } from "@/lib/occasions";
 
 type Idea = {
@@ -43,6 +69,36 @@ function keepVariety(request: string, interests: number) {
     for (const t of terms) perTerm.set(t, (perTerm.get(t) ?? 0) + 1);
     return true;
   };
+}
+
+// At most 2 ideas may be the same kind of product as a saved or liked gift ("gaming mouse pad" when a
+// mouse pad is saved), so a long saved list never takes over the search. Skipped for specific requests.
+function limitTasteIdeas(taste: string[], request: string) {
+  const kinds = new Set(taste.map((t) => productType(t.split(" (idea:")[0])).filter(Boolean) as string[]);
+  let used = 0;
+  return (i: Idea) => {
+    if (isSpecificRequest(request)) return true;
+    const kind = productType(i.idea);
+    if (!kind || !kinds.has(kind)) return true;
+    used++;
+    return used <= 2;
+  };
+}
+
+function coverInterests(list: Idea[], max: number): Idea[] {
+  const first: Idea[] = [];
+  const seen = new Set<string>();
+  for (const i of list) {
+    const key = i.interest.toLowerCase().trim();
+    if (!seen.has(key)) {
+      seen.add(key);
+      first.push(i);
+    }
+  }
+  const rest = list.filter((i) => !first.includes(i));
+  // Keep the AI's order within the chosen ideas
+  const chosen = new Set([...first, ...rest].slice(0, max));
+  return list.filter((i) => chosen.has(i));
 }
 
 // True when an idea is basically the name of a product the user already saw or saved
@@ -165,8 +221,12 @@ ${
 - Make every idea suit their age range (an adult never gets kids' products)
 ${genderRule}
 - Skip any interest that doesn't fit the direction (for a coworker, skip beauty and clothing)
-- searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
+- searchTerms: 2 to 4 short phrases stores use in product names, each naming the product type in 1 to 3 words (for example "toque", "beanie", "running belt", "coffee grinder", "desk mat", "deskmat"). Keep multi-word product names together ("desk mat", never "desk" and "mat" separately). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury", "extended" or "classic"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
+
+Our shops (small Canadian shops first; big retailers only fill gaps):
+${SHOP_MENU}
+- SHOPS: plan ideas these small Canadian shops are known to sell, so real products are found (for example keyboard gear from Deskhero or Mech.land, outdoor gear from Taiga Works or VPO, hockey training gear from HockeyShot, coffee from Phil & Sebastian, puzzles from Cobble Hill). At least 6 of the 8 ideas should fit one of these shops. Only plan something that needs a big retailer (like a specific team's jersey or a book) when it clearly matters to them
 - isElectronics: true only if the idea is a tech gadget or tech accessory
 - isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode or when they asked for experiences; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
@@ -203,7 +263,7 @@ Reply with JSON only, in this exact shape:
     const result = await askGemini(prompt, schema);
     const validCategories = CATEGORY_KEYS as readonly string[];
 
-    const ideas: Idea[] = (Array.isArray(result.ideas) ? result.ideas : [])
+    const planned: Idea[] = (Array.isArray(result.ideas) ? result.ideas : [])
       .map((i: Partial<Idea>) => ({
         interest: String(i.interest ?? ""),
         idea: String(i.idea ?? ""),
@@ -219,7 +279,11 @@ Reply with JSON only, in this exact shape:
       .filter(keepVariety(request, interestCount(person.interests)))
       // Never plan a product that was already shown or saved (copied names find only that same item)
       .filter((i: Idea) => !copiesKnownProduct(i.idea, [...avoid, ...taste]))
-      .slice(0, 6);
+      // Saved and liked gifts guide at most 2 ideas (the AI doesn't always keep to this on its own)
+      .filter(limitTasteIdeas(taste, request));
+    // Keep 6, covering every interest first (one idea each), then the rest in the AI's order,
+    // so an interest listed last (like "jigsaw puzzles") never gets cut
+    const ideas: Idea[] = coverInterests(planned, 6);
 
     return NextResponse.json({
       summary: result.summary ?? "",

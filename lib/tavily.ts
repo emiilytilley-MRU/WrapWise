@@ -120,6 +120,10 @@ const GONE_META = /out ?of ?stock|\boos\b|discontinued|sold ?out|unavailable/i;
 
 export type Availability = "available" | "unavailable" | "unknown";
 
+// Signs on a product page that it can be bought right now
+const BUYABLE_TEXT =
+  /\b(add to (cart|bag|basket)|buy now|in stock|available online|ships? (in|within|by|free)|free shipping|pick ?up (today|in store|available)|ready for pickup|available for (delivery|pickup|shipping)|get tickets|buy tickets|register now|reserve (a|your) spot|book now)\b/i;
+
 // Works out from a product page whether the product can still be bought
 export function availabilityFromHtml(html: string, status = 200, finalUrl = "", askedUrl = ""): Availability {
   if (status === 404 || status === 410) return "unavailable";
@@ -151,7 +155,7 @@ export function availabilityFromHtml(html: string, status = 200, finalUrl = "", 
 // Some big retailers block this, so it can come back "unknown".
 async function getPagePreview(
   url: string
-): Promise<{ image: string | null; price: number | null; availability: Availability; title: string | null; isProduct: boolean | null }> {
+): Promise<{ image: string | null; price: number | null; availability: Availability; title: string | null; isProduct: boolean | null; status?: number }> {
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; WrapWise/1.0; student project)", Accept: "text/html" },
@@ -160,7 +164,7 @@ async function getPagePreview(
     });
     if (res.status === 404 || res.status === 410)
       return { image: null, price: null, availability: "unavailable", title: null, isProduct: null };
-    if (!res.ok) return { image: null, price: null, availability: "unknown", title: null, isProduct: null };
+    if (!res.ok) return { image: null, price: null, availability: "unknown", title: null, isProduct: null, status: res.status };
     const html = (await res.text()).slice(0, 400000);
 
     const rawImage = readMeta(html, ["og:image", "og:image:secure_url", "twitter:image"]);
@@ -177,6 +181,7 @@ async function getPagePreview(
       availability: availabilityFromHtml(html, res.status, res.url, url),
       title: cleanTitle(readMeta(html, ["og:title", "twitter:title"])),
       isProduct,
+      status: res.status,
     };
   } catch {
     return { image: null, price: null, availability: "unknown", title: null, isProduct: null };
@@ -190,9 +195,10 @@ export async function searchTavily(
   query: string,
   domains: string[],
   max = 6
-): Promise<{ products: Product[]; unavailable: number }> {
+): Promise<{ products: Product[]; unavailable: number; dropped?: Record<string, unknown>[] }> {
   const key = process.env.TAVILY_API_KEY;
-  if (!key || domains.length === 0) return { products: [], unavailable: 0 };
+  if (!key || domains.length === 0)
+    return { products: [], unavailable: 0, dropped: [{ reason: !key ? "no TAVILY_API_KEY" : "no domains" }] };
 
   try {
     const res = await fetch("https://api.tavily.com/search", {
@@ -207,12 +213,16 @@ export async function searchTavily(
       }),
       signal: AbortSignal.timeout(10000),
     });
-    if (!res.ok) return { products: [], unavailable: 0 };
+    if (!res.ok)
+      return { products: [], unavailable: 0, dropped: [{ reason: `tavily ${res.status}: ${(await res.text()).slice(0, 200)}` }] };
     const data = await res.json();
     const results: { title: string; url: string; content?: string; raw_content?: string | null }[] = data.results ?? [];
 
     // Only real product pages: no category, search or "shop all" pages
     const productResults = results.filter((r) => looksLikeProductUrl(r.url));
+    const dropped: Record<string, unknown>[] = results
+      .filter((r) => !looksLikeProductUrl(r.url))
+      .map((r) => ({ title: r.title, url: r.url, reason: "not a product page" }));
 
     // Check every result's page at the same time
     const checked = await Promise.all(
@@ -229,8 +239,16 @@ export async function searchTavily(
         if (!title || preview.isProduct === false) ok = false;
         else if (preview.availability === "unavailable") ok = false;
         else if (preview.availability === "available") ok = price !== null;
-        // Couldn't read the live page: trust it only with a price and no "gone" words anywhere
-        else ok = price !== null && !GONE_TEXT.test(copy) && !MAYBE_GONE_TEXT.test(copy) && !GONE_SCHEMA.test(copy) && !/\bdiscontinued\b/i.test(copy);
+        // Couldn't read the live page: only trust it with a price, clear signs it can be bought
+        // (like "Add to cart" or "In stock"), and no "gone" or "out of stock" words anywhere
+        else
+          ok =
+            price !== null &&
+            BUYABLE_TEXT.test(r.raw_content ?? "") &&
+            !GONE_TEXT.test(copy) &&
+            !MAYBE_GONE_TEXT.test(copy) &&
+            !GONE_SCHEMA.test(copy) &&
+            !/\b(discontinued|sold out|unavailable|out of stock|no longer)\b/i.test(copy);
 
         // Counted as "no longer for sale" only when that's the reason it was dropped
         const gone = !ok && Boolean(title) && preview.isProduct !== false && price !== null;
@@ -243,6 +261,26 @@ export async function searchTavily(
           source: "tavily",
           score: 1,
         } as Product;
+        if (!ok) {
+          const why = !title
+            ? "no product title"
+            : preview.isProduct === false
+              ? "page isn't a product"
+              : preview.availability === "unavailable"
+                ? "live page says unavailable"
+                : price === null
+                  ? "no price found"
+                  : GONE_TEXT.test(copy)
+                    ? `gone words: ${copy.match(GONE_TEXT)?.[0]}`
+                    : MAYBE_GONE_TEXT.test(copy)
+                      ? `maybe-gone words: ${copy.match(MAYBE_GONE_TEXT)?.[0]}`
+                      : !BUYABLE_TEXT.test(r.raw_content ?? "") && preview.availability !== "available"
+                        ? "no sign it can be bought"
+                      : GONE_SCHEMA.test(copy)
+                        ? "schema out of stock"
+                        : "discontinued word";
+          dropped.push({ title: r.title, url: r.url, reason: why, page: preview.status ?? "error", availability: preview.availability, price, rawLength: (r.raw_content ?? "").length });
+        }
         return { product, ok, gone };
       })
     );
@@ -250,8 +288,9 @@ export async function searchTavily(
     return {
       products: checked.filter((c) => c.ok).map((c) => c.product),
       unavailable: checked.filter((c) => c.gone).length,
+      dropped,
     };
-  } catch {
-    return { products: [], unavailable: 0 };
+  } catch (err) {
+    return { products: [], unavailable: 0, dropped: [{ reason: `error: ${err instanceof Error ? err.message : String(err)}` }] };
   }
 }

@@ -20,6 +20,8 @@ const GENERIC_WHY = /\b(great gift for anyone|perfect for anyone|anyone would lo
 function cleanWhy(text: unknown): string {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   if (!t || GENERIC_WHY.test(t)) return "";
+  // Notes can be shared with family: never mention the user's saved list, likes or past searches
+  if (/\b(previously saved|saved (these|this|it|them)|you saved|on (his|her|their|your) (saved|list)|liked (these|this|it)|earlier search)/i.test(t)) return "";
   const words = t.split(" ");
   if (words.length <= MAX_WHY_WORDS + 3) return t;
   return `${words.slice(0, MAX_WHY_WORDS).join(" ").replace(/[,;:]$/, "")}.`;
@@ -105,7 +107,7 @@ export async function POST(req: Request) {
             .join("; ")}`
         : "") +
       (taste.length
-        ? `\nGifts the user saved or marked "More like this" for them (their taste): ${taste.join("; ")}. Use this as a light hint only: at most 1 of the 3 picks may be the same kind of product, and only if it's clearly different from these; the others still cover different interests.`
+        ? `\nGifts the user saved or marked "More like this" for them (their taste): ${taste.join("; ")}. This is a light hint about their taste, never a reason to drop a product in review. When picking the top 3: at most 1 may be the same kind of product, and only if it's clearly different from these; the others still cover different interests.`
         : "");
     const about = `Name: ${person.name}
 Relationship: ${relationshipLabel(String(person.relationship ?? ""), person.relationship_detail as string | null)}${
@@ -159,7 +161,7 @@ Set "keep" to false if the product:
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
 - isn't one specific product (for example a category page, a list of products, or a store page)
-- isn't a real gift on its own (spare parts, refills, add-ons for something they may not own)${
+- isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
       lastMinute || experienceAsked ? " (here, a gift card, class or experience tied to their interests counts as a real gift)" : ""
     }
 - has a title that isn't in English
@@ -242,9 +244,10 @@ ${keptList}
 Top picks rules:
 - Pick the 3 best products by id from the list above
 - If a product clearly matches their wish list, include it in the top picks
+- Prefer small Canadian shops (store names without .ca or .com) over big retailers (store names ending in .ca or .com) when the fit is similar
 - Top picks should feel worth the budget: prefer gifts that use a good part of it (unless the user asked for cheaper). Small add-ons belong in gift sets, not top picks
 - Products marked "seen before" were shown in an earlier search. Prefer new products for the top 3; use at most 1 "seen before" product, and only when it's clearly a better fit than the new ones
-- If "what the user wants this time" is given, all 3 picks must fit it first. The variety rule and the saved-gift limits below bend to it (if they asked for keycaps, 3 different keycap sets is right)
+- If "what the user wants this time" is given, all 3 picks must fit it first. The variety rule and the saved-gift limits bend to it (if they asked for keycaps, 3 different keycap sets is right)
 - VARIETY: the 3 picks must be 3 DIFFERENT KINDS of gift (not three accessories, not three bags) from 3 DIFFERENT STORES where the list allows, and cover different interests
 - For each, write one short, natural sentence (under ${MAX_WHY_WORDS} words) about why it fits ${person.name}, talking about them by name or as he, she or they (never "you" or "your"), naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
@@ -291,9 +294,23 @@ Reply with JSON only, in this exact shape:
     const usedStores = new Set<string>();
     const usedIdeas = new Set<string>();
     const usedKinds = new Set<string>();
-    const kindOf = (id: number) => productType(items[id].title) ?? `item-${id}`;
+    // The kind of gift: the idea it was found for ("gaming mouse"), so two mice from different brands
+    // count as the same kind; the name is only a backup when there's no idea
+    const kindOf = (id: number) =>
+      (items[id].idea ? `idea:${items[id].idea.toLowerCase()}` : null) ?? productType(items[id].title) ?? `item-${id}`;
+    // Small Canadian shops first: at most 1 big-retailer top pick, unless it's last-minute
+    const isBig = (id: number) => items[id].source === "tavily";
+    const bigOK = (id: number) => lastMinute || !isBig(id) || chosen.filter((c) => isBig(c.id)).length < 1;
     const priceFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.25;
     const worthIt = (id: number) => items[id].price === null || items[id].price! >= priceFloor;
+    // Hard minimum for a top pick (15% of the budget): cheap add-ons like $10 straps go to "More ideas"
+    // and gift sets instead. Fewer top picks is better than a filler one.
+    const hardFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.15;
+    const aboveFloor = (id: number) => items[id].price === null || items[id].price! >= hardFloor;
+    // Spread the picks across their interests (not two tea gifts when they also love plants and puzzles)
+    const pickInterest = (id: number) =>
+      (interestOf.get(items[id].idea ?? "") ?? items[id].idea ?? "").toLowerCase();
+    const newInterest = (id: number) => specificAsk || !chosen.some((c) => pickInterest(c.id) === pickInterest(id));
     const take = (id: number, reason: string) => {
       chosen.push({ id, reason });
       usedStores.add(items[id].store);
@@ -303,18 +320,19 @@ Reply with JSON only, in this exact shape:
     const fresh = (id: number) => !chosen.some((c) => c.id === id);
     const newKind = (id: number) => specificAsk || !usedKinds.has(kindOf(id));
     const levels: ((id: number) => boolean)[] = [
-      (id) => !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
-      (id) => !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && newInterest(id),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id) && !usedIdeas.has(items[id].idea ?? ""),
+      (id) => bigOK(id) && !usedStores.has(items[id].store) && newKind(id) && worthIt(id),
       (id) => newKind(id) && worthIt(id),
-      (id) => !usedStores.has(items[id].store) && newKind(id),
-      (id) => newKind(id),
-      () => true,
+      (id) => !usedStores.has(items[id].store) && newKind(id) && aboveFloor(id),
+      (id) => newKind(id) && aboveFloor(id),
+      // Never two of the same kind (better 2 great picks than repeats), unless they asked for one thing
     ];
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
       if (chosen.length >= 3 || !scores.has(id) || !fresh(id)) continue;
       // A specific request is already checked by the review, so the Curator's choice stands
-      if (!specificAsk && !levels[1](id)) continue;
+      if (!specificAsk && !levels[2](id)) continue;
       take(id, String(t.reason ?? ""));
     }
     const byScore = [...scores.keys()].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));

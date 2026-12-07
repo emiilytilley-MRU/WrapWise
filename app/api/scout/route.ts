@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Store } from "@/lib/stores";
-import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable, type Product } from "@/lib/shopify";
+import { DIGITAL_WORDS, PAGE_SIZE, hasWord, hasThemeWord, loadStores, matchStore, isSkippable, searchStore, storeQueries, themeWords, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules, productType } from "@/lib/feedback";
@@ -13,7 +13,11 @@ export const maxDuration = 60;
 const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
 const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
 const EXPERIENCE_SITES = ["eventbrite.ca", "ticketmaster.ca"];
-const MAX_TAVILY_SEARCHES = 6; // big-retailer searches per run (each uses Tavily credits)
+// Big-retailer searches per run (each uses Tavily credits): one per gift idea, each looking at only the
+// 1-2 best-fit big-box stores. Small Canadian shops still come first in the results.
+const MAX_TAVILY_SEARCHES = 6;
+const BIG_STORES_PER_IDEA = 2;
+const MAX_TAVILY_SEARCHES_RUSH = 6;
 const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
 const MAX_PAIRS = 3;
 
@@ -71,8 +75,9 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen, request } =
+    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen, request, debug } =
       await req.json();
+    const debugLog: Record<string, unknown>[] = [];
     // The user typed something specific this time (the feedback button's request doesn't count)
     const specific = isSpecificRequest(request);
     // "Experience gifts": classes, tickets and passes are searched like last-minute digital gifts
@@ -183,6 +188,21 @@ export async function POST(req: Request) {
       widen ? loadStores(uniqueStores, 2, PAGE_2_TIMEOUT_MS) : Promise.resolve(new Map()),
     ]);
     for (const [domain, items] of widePage2) catalog.set(domain, [...(catalog.get(domain) ?? []), ...items]);
+
+    // Each store's own search, for each idea's top 2 search terms. This reaches the whole catalogue
+    // (the product list above is only the newest 250), so ideas like "desk mat" find real desk mats.
+    const searched = await Promise.all(
+      ideas.flatMap((idea, k) =>
+        ideaStores[k].flatMap((s) =>
+          storeQueries(idea.idea, idea.searchTerms).map(async (term) => [s.domain, await searchStore(s, term)] as const)
+        )
+      )
+    );
+    for (const [domain, items] of searched) {
+      if (items.length === 0) continue;
+      const have = new Set((catalog.get(domain) ?? []).map((p) => p.handle));
+      catalog.set(domain, [...(catalog.get(domain) ?? []), ...items.filter((p) => !have.has(p.handle))]);
+    }
     const allowed = new Set(uniqueStores.map((s) => s.domain));
 
     // Search one idea across its stores, best matches first, at most 2 per store
@@ -197,7 +217,7 @@ export async function POST(req: Request) {
             idea.searchTerms,
             budgetMax,
             idea.idea,
-            idea.mustInclude ?? [],
+            themeWords(idea.idea, idea.mustInclude ?? []),
             fits,
             countRejected
           )
@@ -224,9 +244,10 @@ export async function POST(req: Request) {
     // In last-minute mode, digital ideas (gift cards, classes) go first: small shops can't send those
     const needsTavily = ideas
       .map((idea, k) => ({ idea, k, digital: (rush || experiences) && Boolean(idea.isDigital) }))
-      .filter(({ idea, k, digital }) => (widen ? thin.has(k) || digital : rush || digital || thin.has(k) || idea.isElectronics))
+      // Every idea gets a big-box search (1-2 stores each), alongside the small shops
+      .filter(({ k, digital }) => (widen ? thin.has(k) || digital : true))
       .sort((a, b) => Number(b.digital) - Number(a.digital))
-      .slice(0, rush && !widen ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
+      .slice(0, rush ? MAX_TAVILY_SEARCHES_RUSH : MAX_TAVILY_SEARCHES);
 
     // Page 2, only for stores that thin ideas use and whose page 1 was full
     const page2Stores = widen
@@ -245,7 +266,8 @@ export async function POST(req: Request) {
       ...needsTavily.map(async ({ idea, k, digital }) => {
         const domains = [
           ...new Set([
-            ...idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []),
+            // At most 2 big-box stores per gift idea: the best fit for its main category
+            ...interleave(idea.storeCategories.map((c) => TAVILY_RETAILERS[c] ?? [])).slice(0, BIG_STORES_PER_IDEA),
             // Classes, workshops and tickets live on event sites, not shops
             ...(digital && /class|lesson|workshop|ticket|pass|experience|course/i.test(idea.idea) ? EXPERIENCE_SITES : []),
           ]),
@@ -256,13 +278,14 @@ export async function POST(req: Request) {
         // Conditional: big-retailer results are only kept if they're still for sale
         const found = await searchTavily(query, domains, 8);
         unavailableFiltered += found.unavailable;
+        if (debug) debugLog.push({ idea: idea.idea, query, domains, kept: found.products.map((p) => `${p.title} | $${p.price}`), dropped: found.dropped });
         tavilyExtra[k] = found.products
           .filter(
             (p) =>
               notExcluded(p) &&
               !isSkippable(p.title, digital) &&
-              ((idea.mustInclude ?? []).length === 0 ||
-                (idea.mustInclude ?? []).some((w) => hasWord(`${p.title} ${p.url}`, w))) &&
+              (themeWords(idea.idea, idea.mustInclude ?? []).length === 0 ||
+                themeWords(idea.idea, idea.mustInclude ?? []).some((w) => hasThemeWord(`${p.title} ${p.url}`, w))) &&
               (p.price === null || (p.price >= MIN_PRICE && p.price <= budgetMax))
           )
           .map((p) => ({ p, a: audienceOf({ title: p.title, url: p.url }) }))
@@ -348,7 +371,31 @@ export async function POST(req: Request) {
     // Cheaper items aren't shown alone, but the Curator can use them in themed gift sets
     const extras = all.filter((p) => p.price !== null && p.price < budgetMax * cfg.soloShare);
 
+    if (debug) {
+      // Check how a few stores answer right now (status codes), to spot rate limits or blocks
+      const probe = await Promise.all(
+        uniqueStores.slice(0, 4).flatMap((st) => [
+          fetch(`https://${st.domain}/products.json?limit=1`, { signal: AbortSignal.timeout(5000) })
+            .then((r) => `${st.domain} products.json ${r.status}`)
+            .catch((e) => `${st.domain} products.json error ${e instanceof Error ? e.message : e}`),
+          fetch(`https://${st.domain}/search/suggest.json?q=gift&resources[type]=product`, { signal: AbortSignal.timeout(5000) })
+            .then((r) => `${st.domain} suggest ${r.status}`)
+            .catch((e) => `${st.domain} suggest error ${e instanceof Error ? e.message : e}`),
+        ])
+      );
+      const w = String(debug === true ? "" : debug).toLowerCase();
+      const samples = w
+        ? [...catalog.entries()].flatMap(([d, items]) =>
+            items
+              .filter((p) => p.title.toLowerCase().includes(w))
+              .slice(0, 3)
+              .map((p) => `${d} | ${p.title} | variants ${JSON.stringify(p.variants?.slice(0, 1))} | images ${p.images?.length ?? 0}`)
+          )
+        : [];
+      debugLog.push({ probe, catalogSizes: [...catalog.entries()].map(([d, items]) => `${d}: ${items.length}`), samples });
+    }
     return NextResponse.json({
+      ...(debug ? { debug: debugLog } : {}),
       products: singles,
       bundles,
       extras,
