@@ -51,7 +51,7 @@ export async function POST(req: Request) {
         (p, i) =>
           `${i}. ${p.title} | ${p.store} | ${p.price !== null ? `$${p.price.toFixed(2)}` : "price unknown"} | made for: ${
             p.audience ?? "not stated"
-          } | idea: ${p.idea ?? "general"}${p.fast ? ` | fast: ${p.fast}` : ""}`
+          } | idea: ${p.idea ?? "general"}${p.fast ? ` | fast: ${p.fast}` : ""}${p.seen ? " | seen before" : ""}`
       )
       .join("\n");
 
@@ -204,7 +204,7 @@ Reply with JSON only, in this exact shape:
         (id) =>
           `${id}. ${items[id].title} | ${items[id].store} | ${
             items[id].price !== null ? `$${items[id].price!.toFixed(2)}` : "price unknown"
-          } | made for: ${items[id].audience ?? "not stated"} | idea: ${items[id].idea ?? "general"}${items[id].fast ? ` | fast: ${items[id].fast}` : ""}`
+          } | made for: ${items[id].audience ?? "not stated"} | idea: ${items[id].idea ?? "general"}${items[id].fast ? ` | fast: ${items[id].fast}` : ""}${items[id].seen ? " | seen before" : ""}`
       )
       .join("\n");
 
@@ -220,6 +220,7 @@ ${keptList}
 Top picks rules:
 - Pick the 3 best products by id from the list above
 - If a product clearly matches their wish list, include it in the top picks
+- Products marked "seen before" were shown in an earlier search. Prefer new products for the top 3; use at most 1 "seen before" product, and only when it's clearly a better fit than the new ones
 - VARIETY: the 3 picks must be 3 DIFFERENT KINDS of gift (not three accessories, not three bags) from 3 DIFFERENT STORES where the list allows, and cover different interests
 - For each, write one short, natural sentence (under ${MAX_WHY_WORDS} words) about why it fits ${person.name}, talking about them by name or as he, she or they (never "you" or "your"), naming their actual interests or details (for example: "Since Jane plays hockey, this team toque lets her rep her team at the rink."). Never use lines that fit anyone, like "a great gift for anyone"
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it

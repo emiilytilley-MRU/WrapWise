@@ -123,7 +123,7 @@ Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
 ${timeRule}
 ${request ? `What the user wants this time: ${request}` : ""}
-${avoid.length ? `Already suggested in earlier searches (suggest different things): ${avoid.join("; ")}` : ""}
+${avoid.length ? `Already suggested in earlier searches: ${avoid.join("; ")}. Bring in some fresh directions, but you may keep an idea that suits them well, especially one tied to a saved or liked gift. Never drop a strong interest just because it came up before.` : ""}
 ${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
 ${taste.length ? `Gifts the user saved or marked "More like this" for them (shows their taste): ${taste.join("; ")}. Treat these as a hint, not the whole plan: use them for AT MOST 2 of the 6 ideas. Those ideas should be a related but DIFFERENT product for the same interest (saved keycaps → a desk mat or wrist rest). At most 1 idea may be the same kind of product, and only as a clearly different version (a different style, theme or brand), never the same item. The other ideas must cover their other interests as usual, and this never overrides the variety rule below.` : ""}

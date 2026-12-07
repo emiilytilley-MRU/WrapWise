@@ -73,8 +73,9 @@ export async function POST(req: Request) {
     // Conditional: the top-up pass looks wider (every store in the category, more products, cheaper items alone)
     const cfg = widen ? WIDE : NORMAL;
 
-    // Don't-repeat memory: skip what they've already received, what was shown in earlier searches
-    // for this occasion, and what the user hid. Each skip is counted so the results can say so.
+    // Don't-repeat memory: skip what they've already received, what the user hid and what's already
+    // saved. Gifts shown in earlier searches are NOT skipped: they're ranked below new finds, so using
+    // WrapWise more gives better results, never fewer. Each skip is counted so the results can say so.
     const urls = (list: unknown) => new Set<string>(Array.isArray(list) ? list.map(String) : []);
     const receivedUrls = urls(skip?.received);
     const shownUrls = urls(skip?.shown);
@@ -89,6 +90,14 @@ export async function POST(req: Request) {
     const savedTypes = new Set(
       savedItems.map((x) => productType(String(x.title ?? ""))).filter((t): t is string => Boolean(t))
     );
+    // Stores the user saved or liked gifts from: their products rank a little higher
+    const tasteStores = new Set(
+      savedItems.map((x) => String((x as { store?: string }).store ?? "")).filter(Boolean)
+    );
+    const seenUrls = urls(skip?.seen);
+    // New finds first, then new finds from other stores, then gifts shown in earlier searches
+    const tier = (p: { url: string; store: string }) => (seenUrls.has(p.url) ? 2 : tasteStores.has(p.store) ? 0 : 1);
+    const markSeen = <T extends { url: string }>(p: T): T => (seenUrls.has(p.url) ? { ...p, seen: true } : p);
     const skipped = { received: new Set<string>(), shown: new Set<string>(), disliked: new Set<string>() };
     const notExcluded = (p: { url: string }) => {
       const why = receivedUrls.has(p.url)
@@ -187,7 +196,8 @@ export async function POST(req: Request) {
           )
         )
         .filter(notExcluded)
-        .sort((a, b) => b.score - a.score);
+        .map(markSeen)
+        .sort((a, b) => tier(a) - tier(b) || b.score - a.score);
       const perStore: Record<string, number> = {};
       const picked: Product[] = [];
       for (const p of found) {
@@ -248,6 +258,7 @@ export async function POST(req: Request) {
             countRejected();
             return false;
           })
+          .sort((x, y) => tier(x.p) - tier(y.p))
           .slice(0, 3)
           .map(({ p, a }) => {
             // Badges: digital gifts can be sent right away; big retailers offer in-store pickup
@@ -257,7 +268,7 @@ export async function POST(req: Request) {
                 : rush && PICKUP_RETAILERS.has(p.store)
                   ? "pickup"
                   : undefined;
-            return { ...p, idea: idea.idea, audience: audienceLabel(a), ...(fast ? { fast } : {}) };
+            return { ...markSeen(p), idea: idea.idea, audience: audienceLabel(a), ...(fast ? { fast } : {}) };
           });
       }),
     ]);
