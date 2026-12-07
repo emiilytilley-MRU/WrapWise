@@ -85,6 +85,22 @@ function limitTasteIdeas(taste: string[], request: string) {
   };
 }
 
+function coverInterests(list: Idea[], max: number): Idea[] {
+  const first: Idea[] = [];
+  const seen = new Set<string>();
+  for (const i of list) {
+    const key = i.interest.toLowerCase().trim();
+    if (!seen.has(key)) {
+      seen.add(key);
+      first.push(i);
+    }
+  }
+  const rest = list.filter((i) => !first.includes(i));
+  // Keep the AI's order within the chosen ideas
+  const chosen = new Set([...first, ...rest].slice(0, max));
+  return list.filter((i) => chosen.has(i));
+}
+
 // True when an idea is basically the name of a product the user already saw or saved
 function copiesKnownProduct(idea: string, titles: string[]): boolean {
   const words = (t: string) =>
@@ -247,7 +263,7 @@ Reply with JSON only, in this exact shape:
     const result = await askGemini(prompt, schema);
     const validCategories = CATEGORY_KEYS as readonly string[];
 
-    const ideas: Idea[] = (Array.isArray(result.ideas) ? result.ideas : [])
+    const planned: Idea[] = (Array.isArray(result.ideas) ? result.ideas : [])
       .map((i: Partial<Idea>) => ({
         interest: String(i.interest ?? ""),
         idea: String(i.idea ?? ""),
@@ -264,8 +280,10 @@ Reply with JSON only, in this exact shape:
       // Never plan a product that was already shown or saved (copied names find only that same item)
       .filter((i: Idea) => !copiesKnownProduct(i.idea, [...avoid, ...taste]))
       // Saved and liked gifts guide at most 2 ideas (the AI doesn't always keep to this on its own)
-      .filter(limitTasteIdeas(taste, request))
-      .slice(0, 6);
+      .filter(limitTasteIdeas(taste, request));
+    // Keep 6, covering every interest first (one idea each), then the rest in the AI's order,
+    // so an interest listed last (like "jigsaw puzzles") never gets cut
+    const ideas: Idea[] = coverInterests(planned, 6);
 
     return NextResponse.json({
       summary: result.summary ?? "",
