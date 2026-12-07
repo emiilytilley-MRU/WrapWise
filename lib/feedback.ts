@@ -39,15 +39,25 @@ function labelFor(gender: string | null | undefined): string | null {
 }
 
 // Returns a check that says why a product should be skipped (or null to keep it)
-export function feedbackRules(allFeedback: FeedbackLike[], gender?: string | null, occasion?: string | null) {
+// How many recent "Less like this" answers turn into firm rules. Older ones still hide that exact
+// product, but stop ruling out whole kinds of gifts, so rules never pile up and shrink results forever.
+const RULE_MEMORY = 20;
+
+export function feedbackRules(
+  allFeedback: FeedbackLike[],
+  gender?: string | null,
+  occasion?: string | null,
+  budget?: number | null
+) {
   // Only "Less like this" feedback makes rules; "More like this" is a hint for the AI
   const feedback = allFeedback.filter((f) => f.kind !== "like");
+  const recent = feedback.slice(-RULE_MEMORY);
   const blockedTypes = new Set<string>(); // "Already has it", "Too generic"
   const blockedStoreTypes = new Set<string>(); // "Not their style": that store's version of that type
   const genderCheckTypes = new Set<string>(); // "Wrong gender": only allow if clearly made for them
   let priceCap = Infinity; // "Too expensive"
 
-  for (const f of feedback) {
+  for (const f of recent) {
     const type = productType(f.title);
     switch (f.reason) {
       // "Wrong interest" stays a hint for the AI: one hockey mug being wrong doesn't rule out all mugs
@@ -64,7 +74,12 @@ export function feedbackRules(allFeedback: FeedbackLike[], gender?: string | nul
       case "Too expensive":
         // Budgets differ between occasions, so only cap prices for the same occasion
         if (f.occasion && occasion && f.occasion !== occasion) break;
-        if (typeof f.price === "number" && f.price > 0) priceCap = Math.min(priceCap, f.price * 0.85);
+        // The most recent answer sets the cap (it doesn't keep dropping with every answer), and it never
+        // goes below half the budget, so "too expensive" can't squeeze out every real gift
+        if (typeof f.price === "number" && f.price > 0) {
+          priceCap = f.price * 0.85;
+          if (budget && budget > 0) priceCap = Math.max(priceCap, budget * 0.5);
+        }
         break;
     }
   }

@@ -129,7 +129,7 @@ export async function POST(req: Request) {
     );
 
     // Conditional: "Not for them" feedback becomes firm rules (no more mugs, nothing pricier, ...)
-    const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion);
+    const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion, plan?.budgetMax);
     let feedbackFiltered = 0;
     let unavailableFiltered = 0; // big-retailer pages that are discontinued or gone
 
