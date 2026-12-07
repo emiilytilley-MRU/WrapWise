@@ -200,7 +200,11 @@ export async function POST(req: Request) {
         (n, s) =>
           n +
           (catalog.get(s.domain) ?? []).filter(
-            (p) => matchScore(ideas[k].searchTerms, p.title.toLowerCase(), `${p.product_type ?? ""} ${Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? ""}`.toLowerCase()) >= MIN_MATCH_SCORE
+            (p) =>
+              // Themed ideas ("Oilers hoodie") only count products with the theme in the name, so 500
+              // plain hoodies don't stop the store search from finding the Oilers ones
+              themeWords(ideas[k].idea, ideas[k].mustInclude ?? []).every((w) => hasThemeWord(`${p.title} ${p.product_type ?? ""}`, w)) &&
+              matchScore(ideas[k].searchTerms, p.title.toLowerCase(), `${p.product_type ?? ""} ${Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? ""}`.toLowerCase()) >= MIN_MATCH_SCORE
           ).length,
         0
       ) >= 4;
@@ -208,7 +212,7 @@ export async function POST(req: Request) {
       ideas.flatMap((idea, k) =>
         covered(k)
           ? []
-          : ideaStores[k].slice(0, 4).flatMap((s) =>
+          : ideaStores[k].slice(0, themeWords(idea.idea, idea.mustInclude ?? []).length > 0 ? 6 : 4).flatMap((s) =>
               storeQueries(idea.idea, idea.searchTerms)
                 .slice(0, 1)
                 .map(async (term) => [s.domain, await searchStore(s, term)] as const)

@@ -130,7 +130,13 @@ async function storeGet(domain: string, url: string, read: (data: unknown) => Sh
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
   if ((coolingDown.get(domain) ?? 0) > Date.now()) return hit?.data ?? [];
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    // Our server runs in the US, and stores using Shopify Markets show US visitors US dollar prices
+    // ($43 USD for a $60 CAD mouse pad). Ask for the Canadian market and Canadian dollars.
+    const sep = url.includes("?") ? "&" : "?";
+    const res = await fetch(`${url}${sep}country=CA&currency=CAD`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Cookie: "localization=CA; cart_currency=CAD", "Accept-Language": "en-CA" },
+    });
     if (res.status === 429) {
       coolingDown.set(domain, Date.now() + COOLDOWN_MS);
       return hit?.data ?? [];
