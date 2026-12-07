@@ -148,6 +148,37 @@ export async function searchStore(store: Store, query: string, timeoutMs = 5000)
   }
 }
 
+// A required word, as its own word or inside a joined-up name ("desk" in "Deskmat"); 4+ letters only
+// for the joined-up case, so short words like "mat" don't match inside "format"
+export function hasThemeWord(text: string, word: string): boolean {
+  if (hasWord(text, word)) return true;
+  const w = word.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return w.length >= 4 && text.toLowerCase().replace(/[^a-z0-9]/g, "").includes(w);
+}
+
+// The words that make an idea themed (a team, a hobby), not the product type itself.
+// "extended desk mat" with required words "desk, mat" isn't themed: the product type already says it.
+export function themeWords(idea: string, mustInclude: string[]): string[] {
+  const typeWords = new Set(idea.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(-2));
+  return mustInclude.filter((w) => !typeWords.has(w.toLowerCase()) && !typeWords.has(`${w.toLowerCase()}s`));
+}
+
+// What to type into a store's own search for an idea: its search phrases, plus the product type from
+// the idea itself ("extended desk mat" -> "desk mat"). Single words are joined back into one phrase.
+export function storeQueries(idea: string, searchTerms: string[]): string[] {
+  const ideaText = idea.toLowerCase();
+  const multi = searchTerms.filter((t) => t.trim().includes(" "));
+  const singles = searchTerms.map((t) => t.trim().toLowerCase()).filter((t) => t && !t.includes(" "));
+  const joined = singles.join(" ");
+  const qs = [
+    ...multi,
+    // Single words that are really one phrase in the idea ("desk", "mat" in "extended desk mat")
+    ...(singles.length > 1 && ideaText.includes(joined) ? [joined] : singles),
+    ideaText.split(/[^a-z0-9]+/).filter(Boolean).slice(-1)[0] ?? "",
+  ];
+  return [...new Set(qs.map((q) => q.trim()).filter((q) => q.length > 2))].slice(0, 2);
+}
+
 // Find products in one store that match one gift idea.
 // `fits` decides if a product suits the person (gender, age); rejected products are counted.
 export function matchStore(
@@ -176,7 +207,7 @@ export function matchStore(
     const extra = `${tags} ${p.product_type ?? ""}`.toLowerCase();
 
     // If the idea is themed (like hockey), the product must actually mention the theme
-    if (mustInclude.length > 0 && !mustInclude.some((w) => hasWord(`${title} ${extra}`, w))) continue;
+    if (mustInclude.length > 0 && !mustInclude.some((w) => hasThemeWord(`${title} ${extra}`, w))) continue;
 
     const score = matchScore(searchTerms, title, extra);
     if (score < MIN_MATCH_SCORE) continue;

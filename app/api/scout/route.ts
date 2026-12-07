@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { SHOPIFY_STORES, TAVILY_RETAILERS, MIN_PRICE, PICKUP_RETAILERS, type Store } from "@/lib/stores";
-import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable, searchStore, type Product } from "@/lib/shopify";
+import { DIGITAL_WORDS, PAGE_SIZE, hasWord, hasThemeWord, loadStores, matchStore, isSkippable, searchStore, storeQueries, themeWords, type Product } from "@/lib/shopify";
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules, productType } from "@/lib/feedback";
@@ -194,7 +194,7 @@ export async function POST(req: Request) {
     const searched = await Promise.all(
       ideas.flatMap((idea, k) =>
         ideaStores[k].flatMap((s) =>
-          idea.searchTerms.slice(0, 2).map(async (term) => [s.domain, await searchStore(s, term)] as const)
+          storeQueries(idea.idea, idea.searchTerms).map(async (term) => [s.domain, await searchStore(s, term)] as const)
         )
       )
     );
@@ -217,7 +217,7 @@ export async function POST(req: Request) {
             idea.searchTerms,
             budgetMax,
             idea.idea,
-            idea.mustInclude ?? [],
+            themeWords(idea.idea, idea.mustInclude ?? []),
             fits,
             countRejected
           )
@@ -284,8 +284,8 @@ export async function POST(req: Request) {
             (p) =>
               notExcluded(p) &&
               !isSkippable(p.title, digital) &&
-              ((idea.mustInclude ?? []).length === 0 ||
-                (idea.mustInclude ?? []).some((w) => hasWord(`${p.title} ${p.url}`, w))) &&
+              (themeWords(idea.idea, idea.mustInclude ?? []).length === 0 ||
+                themeWords(idea.idea, idea.mustInclude ?? []).some((w) => hasThemeWord(`${p.title} ${p.url}`, w))) &&
               (p.price === null || (p.price >= MIN_PRICE && p.price <= budgetMax))
           )
           .map((p) => ({ p, a: audienceOf({ title: p.title, url: p.url }) }))

@@ -205,7 +205,7 @@ ${
 - Make every idea suit their age range (an adult never gets kids' products)
 ${genderRule}
 - Skip any interest that doesn't fit the direction (for a coworker, skip beauty and clothing)
-- searchTerms: 2 to 4 simple words stores use in product names (for example "toque", "beanie", "running belt", "coffee grinder"). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury"
+- searchTerms: 2 to 4 short phrases stores use in product names, each naming the product type in 1 to 3 words (for example "toque", "beanie", "running belt", "coffee grinder", "desk mat", "deskmat"). Keep multi-word product names together ("desk mat", never "desk" and "mat" separately). Don't put gender words like "men" or "women" in searchTerms. No brand names, no adjectives like "luxury", "extended" or "classic"
 - storeCategories: 1 or 2 ONLY from this list: ${CATEGORY_KEYS.join(", ")}
 
 Our shops (small Canadian shops first; big retailers only fill gaps):
