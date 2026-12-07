@@ -256,6 +256,7 @@ Gift set rules:
 - Build up to 3 gift sets. Each set is 2 or 3 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
+- All products in a set must come from the SAME interest (look at each product's "idea"). Never mix interests in one set (no climbing gear in a keyboard kit)
 - Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
 - Mix stores within a set where you can
 - Don't use the same product in more than one set, and never use one of your top picks in a set
@@ -358,6 +359,10 @@ Reply with JSON only, in this exact shape:
       // A set is different things that go together, never two of the same kind (two chalk bags)
       const kinds = ids.map((id) => productType(items[id].title) ?? `item-${id}`);
       if (new Set(kinds).size < kinds.length) continue;
+      // Every item in a set belongs to the same interest: a keyboard kit is keyboard and desk gear,
+      // never a climbing chalk pot. The AI doesn't always keep to this on its own.
+      const setInterests = new Set(ids.map((id) => pickInterest(id)).filter(Boolean));
+      if (setInterests.size > 1) continue;
       const total = ids.reduce((sum, id) => sum + (items[id].price ?? 0), 0);
       if (total > plan.budgetMax) continue;
       ids.forEach((id) => usedInSets.add(id));
