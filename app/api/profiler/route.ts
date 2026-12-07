@@ -9,7 +9,7 @@ const CATEGORY_SELLS: Record<string, string> = {
   beauty: "skincare, makeup, bath and body, essential oils",
   fashion: "clothing, shoes, bags, outerwear",
   books: "stationery, fountain pens, notebooks, journals, art prints (novels and books only from big retailers)",
-  sports: "boxing gear, home fitness equipment, yoga and activewear, hockey training gear",
+  sports: "boxing gear, home fitness equipment, yoga and activewear, hockey training gear, NHL team apparel and fan gear",
   tech: "phone cases, mechanical keyboards, keycaps, desk mats, keyboard and desk accessories",
   grooming: "beard care, shaving, skincare for men",
   home: "candles, furniture and decor, kitchen tools and cookware, beeswax wraps, bedding",
@@ -226,7 +226,7 @@ ${genderRule}
 
 Our shops (small Canadian shops first; big retailers only fill gaps):
 ${SHOP_MENU}
-- SHOPS: plan ideas these small Canadian shops are known to sell, so real products are found (for example keyboard gear from Deskhero or Mech.land, outdoor gear from Taiga Works or VPO, hockey training gear from HockeyShot, coffee from Phil & Sebastian, puzzles from Cobble Hill). At least 6 of the 8 ideas should fit one of these shops. Only plan something that needs a big retailer (like a specific team's jersey or a book) when it clearly matters to them
+- SHOPS: plan ideas these small Canadian shops are known to sell, so real products are found (for example keyboard gear from Deskhero or Mech.land, outdoor gear from Taiga Works or VPO, hockey training gear from HockeyShot, NHL team hoodies, jerseys and hats from Pro Hockey Life, coffee from Phil & Sebastian, puzzles from Cobble Hill). At least 6 of the 8 ideas should fit one of these shops. Only plan something that needs a big retailer (like a specific team's jersey or a book) when it clearly matters to them
 - isElectronics: true only if the idea is a tech gadget or tech accessory
 - isDigital: true only for instant gifts (e-gift card, online class, experience, tickets) in last-minute mode or when they asked for experiences; otherwise false
 - mustInclude: words where at least one MUST appear in a product's name for it to truly belong to this interest. For themed ideas, list the theme words (hockey idea: ["hockey", "nhl", "puck", "rink"]). Use [] only when the product type itself already matches the interest (coffee grinder for coffee, running belt for jogging)
