@@ -20,6 +20,8 @@ const GENERIC_WHY = /\b(great gift for anyone|perfect for anyone|anyone would lo
 function cleanWhy(text: unknown): string {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   if (!t || GENERIC_WHY.test(t)) return "";
+  // Notes can be shared with family: never mention the user's saved list, likes or past searches
+  if (/\b(previously saved|saved (these|this|it|them)|you saved|on (his|her|their|your) (saved|list)|liked (these|this|it)|earlier search)/i.test(t)) return "";
   const words = t.split(" ");
   if (words.length <= MAX_WHY_WORDS + 3) return t;
   return `${words.slice(0, MAX_WHY_WORDS).join(" ").replace(/[,;:]$/, "")}.`;
@@ -315,7 +317,8 @@ Reply with JSON only, in this exact shape:
       (id) => newKind(id) && worthIt(id),
       (id) => !usedStores.has(items[id].store) && newKind(id),
       (id) => newKind(id),
-      () => true,
+      // Last resort: never more than 2 of the same kind (better 2 great picks than 3 of one thing)
+      (id) => specificAsk || chosen.filter((c) => kindOf(c.id) === kindOf(id)).length < 2,
     ];
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);

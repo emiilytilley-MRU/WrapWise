@@ -4,10 +4,29 @@ import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
 import { CATEGORY_KEYS, SHOPIFY_STORES, TAVILY_RETAILERS } from "@/lib/stores";
 
+// What each category's small shops actually sell (so "books" isn't read as novels)
+const CATEGORY_SELLS: Record<string, string> = {
+  beauty: "skincare, makeup, bath and body, essential oils",
+  fashion: "clothing, shoes, bags, outerwear",
+  books: "stationery, fountain pens, notebooks, journals, art prints (novels and books only from big retailers)",
+  sports: "boxing gear, home fitness equipment, yoga and activewear, hockey training gear",
+  tech: "phone cases, mechanical keyboards, keycaps, desk mats, keyboard and desk accessories",
+  grooming: "beard care, shaving, skincare for men",
+  home: "candles, furniture and decor, kitchen tools and cookware, beeswax wraps, bedding",
+  food: "coffee, tea, chocolate, spices, sauces and preserves",
+  jewellery: "jewellery",
+  games: "board games, jigsaw puzzles, toys",
+  plants: "houseplants, planters, plant care",
+  art: "art supplies (paint, sketchbooks, markers)",
+  outdoor: "camping, hiking gear, hammocks",
+  baby: "baby clothes and gear",
+  pets: "pet clothing, toys and accessories",
+};
+
 // What each store category actually has, so ideas are things our shops really sell
 const SHOP_MENU = CATEGORY_KEYS.map(
   (c) =>
-    `${c}: ${SHOPIFY_STORES.filter((s) => s.category === c).map((s) => s.name).join(", ")}` +
+    `${c} [${CATEGORY_SELLS[c] ?? c}]: ${SHOPIFY_STORES.filter((s) => s.category === c).map((s) => s.name).join(", ")}` +
     `${TAVILY_RETAILERS[c]?.length ? ` (big retailers, backup only: ${TAVILY_RETAILERS[c].slice(0, 2).join(", ")})` : ""}`
 ).join("\n");
 import { detailHint, relationshipLabel } from "@/lib/occasions";
@@ -49,6 +68,20 @@ function keepVariety(request: string, interests: number) {
     perInterest.set(key, (perInterest.get(key) ?? 0) + 1);
     for (const t of terms) perTerm.set(t, (perTerm.get(t) ?? 0) + 1);
     return true;
+  };
+}
+
+// At most 2 ideas may be the same kind of product as a saved or liked gift ("gaming mouse pad" when a
+// mouse pad is saved), so a long saved list never takes over the search. Skipped for specific requests.
+function limitTasteIdeas(taste: string[], request: string) {
+  const kinds = new Set(taste.map((t) => productType(t.split(" (idea:")[0])).filter(Boolean) as string[]);
+  let used = 0;
+  return (i: Idea) => {
+    if (isSpecificRequest(request)) return true;
+    const kind = productType(i.idea);
+    if (!kind || !kinds.has(kind)) return true;
+    used++;
+    return used <= 2;
   };
 }
 
@@ -230,6 +263,8 @@ Reply with JSON only, in this exact shape:
       .filter(keepVariety(request, interestCount(person.interests)))
       // Never plan a product that was already shown or saved (copied names find only that same item)
       .filter((i: Idea) => !copiesKnownProduct(i.idea, [...avoid, ...taste]))
+      // Saved and liked gifts guide at most 2 ideas (the AI doesn't always keep to this on its own)
+      .filter(limitTasteIdeas(taste, request))
       .slice(0, 6);
 
     return NextResponse.json({
