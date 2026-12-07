@@ -193,7 +193,8 @@ export async function searchTavily(
   max = 6
 ): Promise<{ products: Product[]; unavailable: number; dropped?: Record<string, unknown>[] }> {
   const key = process.env.TAVILY_API_KEY;
-  if (!key || domains.length === 0) return { products: [], unavailable: 0 };
+  if (!key || domains.length === 0)
+    return { products: [], unavailable: 0, dropped: [{ reason: !key ? "no TAVILY_API_KEY" : "no domains" }] };
 
   try {
     const res = await fetch("https://api.tavily.com/search", {
@@ -208,7 +209,8 @@ export async function searchTavily(
       }),
       signal: AbortSignal.timeout(10000),
     });
-    if (!res.ok) return { products: [], unavailable: 0 };
+    if (!res.ok)
+      return { products: [], unavailable: 0, dropped: [{ reason: `tavily ${res.status}: ${(await res.text()).slice(0, 200)}` }] };
     const data = await res.json();
     const results: { title: string; url: string; content?: string; raw_content?: string | null }[] = data.results ?? [];
 
@@ -274,7 +276,7 @@ export async function searchTavily(
       unavailable: checked.filter((c) => c.gone).length,
       dropped,
     };
-  } catch {
-    return { products: [], unavailable: 0 };
+  } catch (err) {
+    return { products: [], unavailable: 0, dropped: [{ reason: `error: ${err instanceof Error ? err.message : String(err)}` }] };
   }
 }
