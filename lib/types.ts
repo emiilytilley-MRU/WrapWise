@@ -81,10 +81,13 @@ export type Product = {
   title: string;
   store: string;
   price: number | null;
+  priceFrom?: boolean; // shown as "From $X": several versions, this is the lowest
+  wasPrice?: number; // on sale: the regular price (price is the sale price)
   url: string;
   image: string | null;
   idea?: string;
   shipNote?: string;
+  bigStore?: boolean; // from a big store or chain (not a small shop)
   audience?: string;
   why?: string; // short "Why this gift" note tied to the person's interests
   fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift

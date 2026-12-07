@@ -5,12 +5,15 @@ export type Product = {
   title: string;
   store: string;
   price: number | null;
+  priceFrom?: boolean; // shown as "From $X": several versions, this is the lowest
+  wasPrice?: number; // on sale: the regular price (price is the sale price)
   url: string;
   image: string | null;
   source: "shopify" | "tavily";
   score: number;
   idea?: string;
   shipNote?: string;
+  bigStore?: boolean; // from a big store or chain (not a small shop)
   audience?: string; // who the store made it for ("women", "men", "unisex", "not stated")
   why?: string; // short "Why this gift" note tied to the person's interests
   fast?: "pickup" | "digital"; // last-minute mode: in-store pickup or a digital/instant gift
@@ -22,8 +25,9 @@ export type ShopifyProduct = {
   handle: string;
   product_type?: string;
   tags?: string[] | string;
-  variants: { price: string; available?: boolean }[];
+  variants: { price: string; available?: boolean; compare_at_price?: string | null }[];
   images: { src: string }[];
+  priceFrom?: boolean; // only the lowest of several prices is known (store search results)
 };
 
 const STOP_WORDS = new Set([
@@ -115,8 +119,9 @@ function slim(p: ShopifyProduct): ShopifyProduct {
     handle: p.handle,
     product_type: p.product_type,
     tags: p.tags,
-    variants: (p.variants ?? []).map((v) => ({ price: v.price, available: v.available })),
+    variants: (p.variants ?? []).map((v) => ({ price: v.price, available: v.available, compare_at_price: v.compare_at_price ?? null })),
     images: (p.images ?? []).slice(0, 1).map((i) => ({ src: i.src })),
+    priceFrom: p.priceFrom,
   } as ShopifyProduct;
 }
 
@@ -168,7 +173,7 @@ export async function searchStore(store: Store, query: string, timeoutMs = 5000)
     url,
     (data) => {
       const found: {
-        title?: string; handle?: string; type?: string; tags?: string[]; price?: string; available?: boolean; image?: string | null;
+        title?: string; handle?: string; type?: string; tags?: string[]; price?: string; price_max?: string; compare_at_price_min?: string; available?: boolean; image?: string | null;
       }[] = (data as { resources?: { results?: { products?: never[] } } })?.resources?.results?.products ?? [];
       return found
         .filter((p) => p.title && p.handle)
@@ -177,7 +182,9 @@ export async function searchStore(store: Store, query: string, timeoutMs = 5000)
           handle: String(p.handle),
           product_type: p.type ?? "",
           tags: Array.isArray(p.tags) ? p.tags : [],
-          variants: [{ price: String(p.price ?? "0"), available: p.available === true }],
+          variants: [{ price: String(p.price ?? "0"), available: p.available === true, compare_at_price: p.compare_at_price_min ?? null }],
+          // Store search only gives the lowest and highest price, not which one the page shows first
+          priceFrom: Number(p.price_max ?? p.price) > Number(p.price ?? 0),
           images: p.image ? [{ src: p.image.startsWith("//") ? `https:${p.image}` : p.image }] : [],
         })) as unknown as ShopifyProduct[];
     },
@@ -236,15 +243,21 @@ export function matchStore(
     const inStock = (p.variants ?? []).filter((v) => v.available !== false);
     if (inStock.length === 0) continue;
 
-    const price = Math.min(...inStock.map((v) => parseFloat(v.price)));
+    // The price the store page shows by default: its first available version (size, colour...).
+    // Not the cheapest one, which often isn't what people see when they open the link.
+    const price = parseFloat(inStock[0].price);
+    // On sale: Shopify's price is already the sale price, and "compare at" is the regular price
+    const regular = parseFloat(String(inStock[0].compare_at_price ?? ""));
+    const wasPrice = regular > price ? regular : undefined;
     if (!(price >= MIN_PRICE) || price > budgetMax) continue; // skips $0, under $5 and over budget
 
     const tags = Array.isArray(p.tags) ? p.tags.join(" ") : p.tags ?? "";
     const title = p.title.toLowerCase();
     const extra = `${tags} ${p.product_type ?? ""}`.toLowerCase();
 
-    // If the idea is themed (like hockey), the product must actually mention the theme
-    if (mustInclude.length > 0 && !mustInclude.some((w) => hasThemeWord(`${title} ${extra}`, w))) continue;
+    // If the idea is themed (like the Oilers), the product's NAME must say so. Store tags are too loose
+    // ("NHL" on a Hockey Canada hoodie), so only the name and product type count.
+    if (mustInclude.length > 0 && !mustInclude.some((w) => hasThemeWord(`${title} ${p.product_type ?? ""}`, w))) continue;
 
     const score = matchScore(searchTerms, title, extra);
     if (score < MIN_MATCH_SCORE) continue;
@@ -260,6 +273,9 @@ export function matchStore(
       title: p.title,
       store: store.name,
       price,
+      ...(p.priceFrom ? { priceFrom: true } : {}),
+      ...(wasPrice ? { wasPrice } : {}),
+      ...(store.chain ? { bigStore: true } : {}),
       url,
       image: p.images[0].src,
       source: "shopify",

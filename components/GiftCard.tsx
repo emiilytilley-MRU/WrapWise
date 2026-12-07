@@ -50,7 +50,8 @@ export function GiftIcon({ className = "" }: { className?: string }) {
 
 export default function GiftCard({ product, reason, kept = false, liked = false, onToggleKeep, onLike, onNotForThem }: Props) {
   const [asking, setAsking] = useState(false);
-  const price = product.price !== null ? `$${product.price.toFixed(2)}` : "See price on site";
+  const price =
+    product.price !== null ? `${product.priceFrom ? "From " : ""}$${product.price.toFixed(2)}` : "See price on site";
 
   return (
     <div className="relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition hover:shadow-md">
@@ -83,6 +84,14 @@ export default function GiftCard({ product, reason, kept = false, liked = false,
         </span>
       )}
 
+      {product.wasPrice && product.price !== null && product.wasPrice > product.price && (
+        <span
+          className={`absolute left-3 ${product.fast ? "top-12" : "top-3"} inline-flex items-center rounded-full bg-accent px-2.5 py-1 text-meta font-semibold text-white shadow`}
+        >
+          Sale
+        </span>
+      )}
+
       {onToggleKeep && (
         <button
           onClick={() => onToggleKeep(product)}
@@ -106,7 +115,12 @@ export default function GiftCard({ product, reason, kept = false, liked = false,
           {product.title}
         </a>
         <p className="text-muted">{storeName(product.store)}</p>
-        <p className="font-semibold text-accent">{price}</p>
+        <p className="font-semibold text-accent">
+          {price}
+          {product.wasPrice && product.price !== null && product.wasPrice > product.price && (
+            <span className="ml-2 font-normal text-muted line-through">${product.wasPrice.toFixed(2)}</span>
+          )}
+        </p>
         {product.shipNote && <p className="text-meta text-muted">⏱ {product.shipNote}</p>}
         {(reason || product.why) && (
           <p className="mt-2 border-t border-line pt-2 leading-snug">

@@ -257,7 +257,9 @@ export async function POST(req: Request) {
     const needsTavily = ideas
       .map((idea, k) => ({ idea, k, digital: (rush || experiences) && Boolean(idea.isDigital) }))
       // Every idea gets a big-box search (1-2 stores each), alongside the small shops
-      .filter(({ k, digital }) => (widen ? thin.has(k) || digital : true))
+      // (The top-up search for thin results skips big-box stores: they were already searched once,
+      // and searching them again only made searches slower)
+      .filter(() => !widen)
       .sort((a, b) => Number(b.digital) - Number(a.digital))
       .slice(0, rush ? MAX_TAVILY_SEARCHES_RUSH : MAX_TAVILY_SEARCHES);
 
@@ -375,7 +377,14 @@ export async function POST(req: Request) {
         return anyKind[type] <= 3;
       })
       .map((p) =>
-        rush && p.source === "shopify" ? { ...p, shipNote: "Ships from a small online shop. Check delivery time." } : p
+        rush && p.source === "shopify"
+          ? {
+              ...p,
+              shipNote: p.bigStore
+                ? "Check shipping and in-store pickup on their site."
+                : "Ships from a small online shop. Check delivery time.",
+            }
+          : p
       );
 
     const bundles = makeBundles(all.filter((p) => p.source === "shopify"), budgetMax);

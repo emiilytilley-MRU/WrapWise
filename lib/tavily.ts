@@ -106,7 +106,7 @@ async function extractPages(urls: string[], key: string): Promise<Map<string, st
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ urls: urls.slice(0, 10), extract_depth: "basic", format: "text" }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return pages;
     const data = await res.json();
@@ -138,6 +138,58 @@ function jsonLdPrice(html: string): number | null {
 // like "free shipping on orders over $99", "save $20" or "earn up to $188 CT Money".
 const NOT_PRICE_BEFORE = /(over|orders?|save|saving|off|earn|up to|shipping|free|from|reward|money|bonus|points?|was|reg\.?|regular|min\.?|minimum|spend|get|plus)\s*:?\s*$/i;
 const NOT_PRICE_AFTER = /^\s*(off|ct money|in rewards|back|savings?|or more|\+)/i;
+// The product's own price from a page's text: the first price after the product's name. Pages also
+// list other products ("customers also bought") and shipping amounts, so the first price on the page
+// is often someone else's. Without the name, only a single clear price counts; otherwise none.
+export function titledPrice(text: string, title: string): number | null {
+  if (!text) return null;
+  const name = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2).slice(0, 4);
+  const lower = text.toLowerCase();
+  let at = -1;
+  for (let n = name.length; n >= 2 && at < 0; n--) {
+    const re = new RegExp(name.slice(0, n).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^a-z0-9]+"));
+    const m = re.exec(lower);
+    if (m) at = m.index;
+  }
+  if (at >= 0) return saleAware(text.slice(at, at + 600)).price;
+  const all: number[] = [];
+  const re = /\$\s?(\d[\d,]*(?:\.\d{2})?)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index);
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 16);
+    if (NOT_PRICE_BEFORE.test(before) || NOT_PRICE_AFTER.test(after)) continue;
+    const n = parseFloat(m[1].replace(/,/g, ""));
+    if (n > 0) all.push(n);
+  }
+  return new Set(all).size === 1 ? all[0] : null;
+}
+
+// The regular price for a product on sale (from the text after its name), if there is one
+function saleWasFor(text: string, title: string, price: number): number | undefined {
+  const name = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2).slice(0, 3);
+  const at = name.length >= 2 ? text.toLowerCase().search(new RegExp(name.slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^a-z0-9]+"))) : -1;
+  const s = saleAware(at >= 0 ? text.slice(at, at + 600) : text);
+  return s.price === price && s.was ? s.was : undefined;
+}
+
+// Price and, when on sale, the regular price, from the text right after a product's name.
+// Handles "Was $49.99 Now $39.99", "Reg. $49.99 Sale $39.99" and "$49.99 $39.99 Save $10".
+export function saleAware(text: string): { price: number | null; was?: number } {
+  const price = textPrice(text);
+  if (price === null) return { price };
+  const wasM = text.match(/\b(was|reg\.?|regular(?: price)?|originally|compare at)\s*:?\s*\$\s?(\d[\d,]*(?:\.\d{2})?)/i);
+  const was = wasM ? parseFloat(wasM[2].replace(/,/g, "")) : NaN;
+  if (was > price) return { price, was };
+  // Two prices next to each other with sale words around them: the lower one is the sale price
+  const pair = text.match(/\$\s?(\d[\d,]*\.\d{2})\s*(?:CAD)?\s*\$\s?(\d[\d,]*\.\d{2})/i);
+  if (pair && /\b(sale|save|clearance|deal|now|off)\b/i.test(text.slice(0, 200))) {
+    const a = parseFloat(pair[1].replace(/,/g, "")), b = parseFloat(pair[2].replace(/,/g, ""));
+    if (b < a) return { price: b, was: a };
+  }
+  return { price };
+}
+
 export function textPrice(text: string): number | null {
   const re = /\$\s?(\d[\d,]*(?:\.\d{2})?)/g;
   let m: RegExpExecArray | null;
@@ -258,7 +310,7 @@ export async function searchTavily(
         search_depth: "basic",
         include_raw_content: true, // Tavily's copy of each page, used when the store blocks our check
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(7000),
     });
     if (!res.ok)
       return { products: [], unavailable: 0, dropped: [{ reason: `tavily ${res.status}: ${(await res.text()).slice(0, 200)}` }] };
@@ -284,7 +336,9 @@ export async function searchTavily(
         const copy = `${r.content ?? ""} ${raw}`;
         // Price: the page's own data first. Page text is only a backup: a full copy of the page,
         // never the short search snippet (snippets often show shipping or promo amounts).
-        const fromText = textPrice(raw);
+        const nameForPrice = cleanTitle(r.title) ?? titleFromUrl(r.url) ?? r.title;
+        const fromText = titledPrice(raw, nameForPrice);
+        const saleWas = fromText !== null ? saleWasFor(raw, nameForPrice, fromText) : undefined;
         const price = preview.price ?? fromText;
         const title = preview.title ?? cleanTitle(r.title) ?? titleFromUrl(r.url);
         // A known product address beats a page that doesn't label itself as a product
@@ -312,6 +366,8 @@ export async function searchTavily(
           title: title ?? r.title,
           store: siteOf(r.url),
           price,
+          // Sale shown only when the price we use is the one found next to a regular price
+          ...(saleWas && price === fromText ? { wasPrice: saleWas } : {}),
           url: r.url,
           image: preview.image,
           source: "tavily",

@@ -160,6 +160,7 @@ Set "keep" to false if the product:
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
+- is for the wrong team: if they're a fan of a specific team (like the Edmonton Oilers), team gear must be THAT team's by its name. Another team's gear, or a national team (like Hockey Canada), doesn't count
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
       lastMinute || experienceAsked ? " (here, a gift card, class or experience tied to their interests counts as a real gift)" : ""
@@ -253,7 +254,8 @@ Top picks rules:
 - Be honest: only describe what the product actually is, based on its name. Never invent features (like a team logo) or a link to an interest that isn't real. If a product doesn't truly connect to an interest, don't pick it
 
 Gift set rules:
-- Build up to 3 gift sets. Each set is 2 or 3 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
+- Build up to 3 gift sets. Each set is 2 to 4 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
+- A set is a full gift for the budget: together the products should come to about 60% to 100% of $${plan.budgetMax} (never over it)${cheapAsked ? " (they asked for cheaper, so smaller sets are fine)" : ""}. Pick bigger items for sets rather than several small add-ons
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
 - A set can use one interest (a desk upgrade: desk mat + wrist rest) or mix interests around one shared moment (a cozy night in: tea + a jigsaw puzzle). Every item must clearly fit the theme by its name: never put an unrelated item in a themed set (no climbing gear in a keyboard kit)
@@ -278,7 +280,7 @@ Reply with JSON only, in this exact shape:
     const curateSchema = s.obj({
       intro: s.str(),
       topPicks: s.list(s.obj({ id: s.int(), reason: s.str() }), 3),
-      sets: s.list(s.obj({ theme: s.str(), ids: s.list(s.int(), 3), reason: s.str() }), 3),
+      sets: s.list(s.obj({ theme: s.str(), ids: s.list(s.int(), 4), reason: s.str() }), 3),
     });
     const curated = await askGemini(curatePrompt, curateSchema);
 
@@ -300,7 +302,7 @@ Reply with JSON only, in this exact shape:
     const kindOf = (id: number) =>
       (items[id].idea ? `idea:${items[id].idea.toLowerCase()}` : null) ?? productType(items[id].title) ?? `item-${id}`;
     // Small Canadian shops first: at most 1 big-retailer top pick, unless it's last-minute
-    const isBig = (id: number) => items[id].source === "tavily";
+    const isBig = (id: number) => items[id].source === "tavily" || items[id].bigStore === true;
     const bigOK = (id: number) => lastMinute || !isBig(id) || chosen.filter((c) => isBig(c.id)).length < 1;
     const priceFloor = cheapAsked || specificAsk ? 0 : plan.budgetMax * 0.25;
     const worthIt = (id: number) => items[id].price === null || items[id].price! >= priceFloor;
@@ -355,13 +357,16 @@ Reply with JSON only, in this exact shape:
     const drafts: SetDraft[] = [];
     for (const set of Array.isArray(curated.sets) ? curated.sets : []) {
       const ids: number[] = Array.isArray(set.ids) ? [...new Set<number>(set.ids)] : [];
-      if (ids.length < 2 || ids.length > 3) continue;
+      if (ids.length < 2 || ids.length > 4) continue;
       if (!ids.every((id) => scores.has(id) && items[id].price !== null && !usedInSets.has(id))) continue;
       // A set is different things that go together, never two of the same kind (two chalk bags)
       const kinds = ids.map((id) => productType(items[id].title) ?? `item-${id}`);
       if (new Set(kinds).size < kinds.length) continue;
       const total = ids.reduce((sum, id) => sum + (items[id].price ?? 0), 0);
       if (total > plan.budgetMax) continue;
+      // A set has to be a real gift for the budget: at least 40% of it ($66 of $165), unless they
+      // asked for cheaper. A $33 set on a $165 budget isn't using the budget.
+      if (!cheapAsked && !specificAsk && total < plan.budgetMax * 0.4) continue;
       // Mixed sets (items from different interests, like tea + a puzzle for "Cozy night in") are
       // allowed, but only after a separate check below confirms every item fits the theme
       const mixed = new Set(ids.map((id) => pickInterest(id)).filter(Boolean)).size > 1;
