@@ -88,7 +88,7 @@ export async function POST(req: Request) {
         ? `the user needs this gift by ${timing.needBy}, only ${Math.max(0, timing.daysLeft)} days away`
         : "the user needs this gift very soon";
       timeRule = `Time (last-minute mode): ${when}. Plan gifts that are easy to get quickly in Canada, like things big retailers keep in stock for in-store pickup or fast shipping (Canadian Tire, Indigo, Best Buy, SportChek, Shoppers Drug Mart). Don't suggest personalized, custom-made or made-to-order gifts.
-Also include 1 or 2 ideas that can be given instantly and still fit their interests: an e-gift card to a store tied to an interest (for example "Indigo e-gift card" for a reader, "SportChek gift card" for a runner), an online class, or an experience like a class, tasting or tickets. Set isDigital to true for those ideas only.`;
+Also include 1 or 2 ideas that can be given instantly and still fit their interests: an e-gift card to a store tied to an interest (for example "Indigo e-gift card" for a reader, "SportChek gift card" for a runner, "Nintendo eShop gift card" for Switch games, "Steam gift card" for PC games; never a card that can't be used for that interest, like an Apple card for Switch or PC games), an online class, or an experience like a class, tasting or tickets. Set isDigital to true for those ideas only.`;
     } else if (timing && (timing.urgency === "soon" || timing.urgency === "rush" || timing.urgency === "late")) {
       timeRule = `Time: the user needs this gift by ${timing.needBy}, about ${Math.max(0, timing.daysLeft)} days away. Avoid personalized, custom-made or made-to-order gifts.`;
     }
