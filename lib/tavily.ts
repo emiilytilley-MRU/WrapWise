@@ -248,6 +248,8 @@ export async function searchTavily(
       body: JSON.stringify({
         query,
         include_domains: domains,
+        // Store blogs and reviews aren't products: skip them so the results are product pages
+        exclude_domains: ["blog.bestbuy.ca"],
         max_results: Math.max(max, 10),
         search_depth: "basic",
         include_raw_content: true, // Tavily's copy of each page, used when the store blocks our check

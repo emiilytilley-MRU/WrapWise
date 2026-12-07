@@ -53,6 +53,8 @@ export const SHOPIFY_STORES: Store[] = [
   { name: "Kit and Ace", domain: "kitandace.com", category: "sports" },
   { name: "Mika Yoga Wear", domain: "mikayogawear.com", category: "sports", audience: "women" },
   { name: "HockeyShot", domain: "hockeyshot.ca", category: "sports" },
+  // Canadian hockey chain on Shopify: NHL team gear (jerseys, hoodies, hats) with live prices and stock
+  { name: "Pro Hockey Life", domain: "www.prohockeylife.com", category: "sports" },
   { name: "Halfmoon", domain: "shophalfmoon.com", category: "sports" },
   { name: "Lolë", domain: "www.lolelife.com", category: "sports", audience: "women" },
 
@@ -146,7 +148,7 @@ export const TAVILY_RETAILERS: Record<string, string[]> = {
   beauty: ["sephora.com", "shoppersdrugmart.ca", "well.ca"],
   fashion: ["aritzia.com", "simons.ca", "roots.com"],
   books: ["indigo.ca", "staples.ca", "bookoutlet.ca"],
-  sports: ["sportchek.ca", "prohockeylife.com", "sportinglife.ca", "runningroom.com", "lululemon.com", "golftown.com"],
+  sports: ["sportchek.ca", "sportinglife.ca", "runningroom.com", "lululemon.com", "golftown.com"],
   tech: ["bestbuy.ca", "canadacomputers.com", "memoryexpress.com", "londondrugs.com", "dbrand.com", "staples.ca", "visions.ca"],
   grooming: ["shoppersdrugmart.ca"],
   home: ["canadiantire.ca", "leevalley.com", "structube.com", "urbanbarn.com", "kitchenstuffplus.com"],
