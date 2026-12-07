@@ -317,8 +317,7 @@ Reply with JSON only, in this exact shape:
       (id) => newKind(id) && worthIt(id),
       (id) => !usedStores.has(items[id].store) && newKind(id),
       (id) => newKind(id),
-      // Last resort: never more than 2 of the same kind (better 2 great picks than 3 of one thing)
-      (id) => specificAsk || chosen.filter((c) => kindOf(c.id) === kindOf(id)).length < 2,
+      // Never two of the same kind (better 2 great picks than repeats), unless they asked for one thing
     ];
     for (const t of Array.isArray(curated.topPicks) ? curated.topPicks : []) {
       const id = Number(t.id);
