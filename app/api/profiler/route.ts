@@ -40,6 +40,20 @@ function keepVariety(request: string, interests: number) {
   };
 }
 
+// True when an idea is basically the name of a product the user already saw or saved
+function copiesKnownProduct(idea: string, titles: string[]): boolean {
+  const words = (t: string) =>
+    new Set(t.toLowerCase().split(" (idea:")[0].split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+  const a = words(idea);
+  if (a.size < 4) return false; // short plain ideas like "coiled keyboard cable" are fine
+  return titles.some((t) => {
+    const b = words(t);
+    let shared = 0;
+    for (const w of a) if (b.has(w)) shared++;
+    return shared / a.size >= 0.75;
+  });
+}
+
 export async function POST(req: Request) {
   try {
     const person = await req.json();
@@ -74,7 +88,7 @@ export async function POST(req: Request) {
         ? `the user needs this gift by ${timing.needBy}, only ${Math.max(0, timing.daysLeft)} days away`
         : "the user needs this gift very soon";
       timeRule = `Time (last-minute mode): ${when}. Plan gifts that are easy to get quickly in Canada, like things big retailers keep in stock for in-store pickup or fast shipping (Canadian Tire, Indigo, Best Buy, SportChek, Shoppers Drug Mart). Don't suggest personalized, custom-made or made-to-order gifts.
-Also include 1 or 2 ideas that can be given instantly and still fit their interests: an e-gift card to a store tied to an interest (for example "Indigo e-gift card" for a reader, "SportChek gift card" for a runner), an online class, or an experience like a class, tasting or tickets. Set isDigital to true for those ideas only.`;
+Also include 1 or 2 ideas that can be given instantly and still fit their interests: an e-gift card to a store tied to an interest (for example "Indigo e-gift card" for a reader, "SportChek gift card" for a runner, "Nintendo eShop gift card" for Switch games, "Steam gift card" for PC games; never a card that can't be used for that interest, like an Apple card for Switch or PC games), an online class, or an experience like a class, tasting or tickets. Set isDigital to true for those ideas only.`;
     } else if (timing && (timing.urgency === "soon" || timing.urgency === "rush" || timing.urgency === "late")) {
       timeRule = `Time: the user needs this gift by ${timing.needBy}, about ${Math.max(0, timing.daysLeft)} days away. Avoid personalized, custom-made or made-to-order gifts.`;
     }
@@ -123,10 +137,10 @@ Dislikes: ${person.dislikes ?? "none"}
 Direction: ${rules}
 ${timeRule}
 ${request ? `What the user wants this time: ${request}` : ""}
-${avoid.length ? `Already suggested in earlier searches: ${avoid.join("; ")}. Bring in some fresh directions, but you may keep an idea that suits them well, especially one tied to a saved or liked gift. Never drop a strong interest just because it came up before.` : ""}
+${avoid.length ? `Products already shown in earlier searches: ${avoid.join("; ")}. Never copy these product names as ideas. Bring in fresh directions, but never drop a strong interest just because it came up before.` : ""}
 ${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
-${taste.length ? `Gifts the user saved or marked "More like this" for them (shows their taste): ${taste.join("; ")}. Treat these as a hint, not the whole plan: use them for AT MOST 2 of the 6 ideas. Those ideas should be a related but DIFFERENT product for the same interest (saved keycaps → a desk mat or wrist rest). At most 1 idea may be the same kind of product, and only as a clearly different version (a different style, theme or brand), never the same item. The other ideas must cover their other interests as usual, and this never overrides the variety rule below.` : ""}
+${taste.length ? `Gifts the user already saved or marked "More like this" for them (they show their taste, and they are ALREADY on the user's list): ${taste.join("; ")}. Never plan these exact products or copy their names. Use them as a hint for AT MOST 2 ideas, written in plain words: (a) the same kind of product in a different style, theme or brand (saved GMK keycaps → "artisan keycap set"), or (b) a related kind of product for the same interest (saved keycaps → "desk mat" or "wrist rest"). At most 1 idea may be type (a). The other ideas must cover their other interests as usual, and this never overrides the variety rule below.` : ""}
 
 Gift idea rules:
 ${
@@ -134,7 +148,8 @@ ${
     ? `- Start with the wish list: 1 idea for each wish (up to 3 wishes), within the budget. If a wish names a specific product or brand (like "Saje lavender candle"), the idea is that product, with the brand in the idea text: put its product words in searchTerms and its most distinctive product word (like "lavender"), not the brand name, in mustInclude. If a wish is general (like "needs athletic wear"), plan one specific product that meets it and suits their interests. For wish ideas, set "interest" to the wish's exact wording
 `
     : ""
-}- Give exactly 6 ideas, spread across their interests (1 or 2 each)
+}- Give exactly 8 ideas, spread across their interests (1 or 2 each)
+- Write each idea as a kind of product in plain words ("coiled keyboard cable", "Oilers bottle opener"), never a store's full product name with brand, model or colour
 - VARIETY: unless "what the user wants this time" names one specific product or interest (asking for "more like the gifts I liked" does NOT count), every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
 - Use different storeCategories across the ideas where it makes sense, so the gifts come from different kinds of shops
 - Every idea must come from an interest or wish listed above (or from what the user wants this time). Don't invent new interests, and use the interest's exact wording in "interest"
@@ -175,7 +190,7 @@ Reply with JSON only, in this exact shape:
           mustInclude: s.list(s.str()),
           isDigital: s.bool(),
         }),
-        6
+        8
       ),
     });
     const result = await askGemini(prompt, schema);
@@ -195,6 +210,8 @@ Reply with JSON only, in this exact shape:
       }))
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .filter(keepVariety(request, interestCount(person.interests)))
+      // Never plan a product that was already shown or saved (copied names find only that same item)
+      .filter((i: Idea) => !copiesKnownProduct(i.idea, [...avoid, ...taste]))
       .slice(0, 6);
 
     return NextResponse.json({

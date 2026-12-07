@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { askGemini, s } from "@/lib/gemini";
 import type { Product } from "@/lib/shopify";
 import { detailHint, relationshipLabel } from "@/lib/occasions";
+import { productType } from "@/lib/feedback";
 
 export const maxDuration = 60;
 
@@ -145,6 +146,7 @@ Set "keep" to false if the product:
 - is made for a different gender than theirs (check "made for" and the name), or is a kids' product when they're an adult
 - doesn't suit their age range
 - is basically a duplicate of a better item in the list
+- is a gift card or e-gift card that can't be used for the interest it's meant for. The card must work where they'd actually use it: Nintendo eShop for Nintendo Switch, Steam, Xbox or PlayStation cards for those platforms, a store's own card for that store. An Apple or iTunes card only fits someone into Apple devices or apps; it can't buy Nintendo Switch or PC games
 
 Reply with JSON only, in this exact shape:
 { "reviews": [ { "id": 0, "score": 7, "keep": true, "note": "a few words", "why": "one short line" } ] }
@@ -228,6 +230,7 @@ Top picks rules:
 Gift set rules:
 - Build up to 3 gift sets. Each set is 2 or 3 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
+- The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
 - Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
 - Mix stores within a set where you can
 - Don't use the same product in more than one set
@@ -236,6 +239,7 @@ Gift set rules:
 Writing rules:
 - Plain, friendly language. Don't use words like "perfect", "ultimate" or "must-have"
 - Never mention what was left out or avoided
+- Never mention the user's saved list, liked gifts or earlier searches (the notes may be shared with family)
 - Write a one-sentence intro to the picks
 
 Reply with JSON only, in this exact shape:
@@ -299,6 +303,9 @@ Reply with JSON only, in this exact shape:
       const ids: number[] = Array.isArray(set.ids) ? [...new Set<number>(set.ids)] : [];
       if (ids.length < 2 || ids.length > 3) continue;
       if (!ids.every((id) => scores.has(id) && items[id].price !== null && !usedInSets.has(id))) continue;
+      // A set is different things that go together, never two of the same kind (two chalk bags)
+      const kinds = ids.map((id) => productType(items[id].title) ?? `item-${id}`);
+      if (new Set(kinds).size < kinds.length) continue;
       const total = ids.reduce((sum, id) => sum + (items[id].price ?? 0), 0);
       if (total > plan.budgetMax) continue;
       ids.forEach((id) => usedInSets.add(id));

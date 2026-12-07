@@ -80,7 +80,7 @@ async function postJSON(url: string, body: unknown) {
 function skippedNote(sk: { received: number; shown: number; disliked: number }) {
   const parts = [
     sk.received > 0 ? `${sk.received} gift${sk.received === 1 ? "" : "s"} they've already received` : "",
-    sk.shown > 0 ? `${sk.shown} shown in earlier searches` : "",
+    sk.shown > 0 ? `${sk.shown} already on your saved list` : "",
     sk.disliked > 0 ? `${sk.disliked} like ones you marked Less like this` : "",
   ].filter(Boolean);
   return parts.length ? `Skipped ${parts.join(" · ")}` : "";
