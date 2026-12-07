@@ -164,6 +164,7 @@ Set "keep" to false if the product:
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
 - doesn't suit their style, gender or age by its name: a cute, pastel or cartoon-animal design (like a "Little Bear" or kawaii desk mat) for a man in his 20s, unless their interests or likes point that way. Judge the design words in the name, not just the product type
+- only shares a word with the idea but is a different thing (a board game called "Steam Power" for a Steam gift card or PC gaming idea)
 - is for the wrong team: if they're a fan of a specific team (like the Edmonton Oilers), team gear must be THAT team's by its name. Another team's gear, or a national team (like Hockey Canada), doesn't count
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
@@ -322,7 +323,10 @@ Reply with JSON only, in this exact shape:
     // The kind of shop a pick comes from (tech, sports, outdoor...). Different interests like "PC gaming"
     // and "desk setup" can still all be keyboard-shop items, so top picks spread across shop types first.
     const storeArea = new Map(SHOPIFY_STORES.map((st) => [st.name, st.category] as [string, string]));
-    const areaOf = (id: number) => storeArea.get(items[id].store) ?? `idea:${pickInterest(id)}`;
+    // Big-store items (Canada Computers) use their idea's shop category
+    const ideaArea = new Map((plan.ideas ?? []).map((i) => [i.idea, (i.storeCategories ?? [])[0]]));
+    const areaOf = (id: number) =>
+      storeArea.get(items[id].store) ?? ideaArea.get(items[id].idea ?? "") ?? `idea:${pickInterest(id)}`;
     const newArea = (id: number) => specificAsk || !chosen.some((c) => areaOf(c.id) === areaOf(id));
     const take = (id: number, reason: string) => {
       chosen.push({ id, reason });
@@ -453,8 +457,11 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
     // like a mouse + keycaps for PC gaming), best-scored first, 30% to 100% of the budget
     if (sets.length === 0 && !cheapAsked) {
       const left = byScore.filter((id) => !usedInSets.has(id) && items[id].price !== null);
+      // Group by interest first; then by kind of shop, so related interests can share a set
+      // (keycaps for "mechanical keyboards" + a mouse for "PC gaming" from tech shops)
       const byInterest = new Map<string, number[]>();
       for (const id of left) byInterest.set(pickInterest(id), [...(byInterest.get(pickInterest(id)) ?? []), id]);
+      for (const id of left) byInterest.set(`area:${areaOf(id)}`, [...(byInterest.get(`area:${areaOf(id)}`) ?? []), id]);
       // Try every pair and trio (the lists are short) and keep the fullest one that fits the budget
       const kindOfSet = (id: number) => items[id].idea ?? productType(items[id].title) ?? `item-${id}`;
       let best: { interest: string; ids: number[]; total: number } | null = null;
@@ -471,16 +478,22 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
           if (new Set(combo.map(kindOfSet)).size < combo.length) continue; // never two mice
           const total = combo.reduce((t, id) => t + (items[id].price ?? 0), 0);
           if (total > plan.budgetMax || total < plan.budgetMax * 0.3) continue;
-          if (!best || combo.length > best.ids.length || (combo.length === best.ids.length && total > best.total))
+          const better = !best || combo.length > best.ids.length || (combo.length === best.ids.length && total > best.total);
+          if (better)
             best = { interest, ids: combo, total };
         }
       }
       if (best) {
         best.ids.forEach((id) => usedInSets.add(id));
-        const name = best.interest.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPc\b/g, "PC");
+        const AREA_SETS: Record<string, string> = { tech: "Desk Setup", sports: "Game Day", outdoor: "Adventure", food: "Treat", home: "Cozy Home", beauty: "Self-Care", grooming: "Grooming", games: "Game Night", books: "Reading", plants: "Plant Lover", art: "Creative", pets: "Pet Lover", fashion: "Style" };
+        const isArea = best.interest.startsWith("area:");
+        const label = isArea
+          ? AREA_SETS[best.interest.slice(5)] ?? "Gift"
+          : best.interest.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPc\b/g, "PC");
+        const about = [...new Set(best.ids.map((id) => pickInterest(id)).filter(Boolean))].join(" and ").replace(/\bpc\b/g, "PC");
         sets.push({
-          theme: `${name} Set`,
-          reason: `A few ${best.interest} gifts that go together for ${person.name}.`,
+          theme: `${label} Set`,
+          reason: `A few ${about || "favourite"} gifts that go together for ${person.name}.`,
           items: best.ids.map((id) => items[id]),
           total: Math.round(best.total * 100) / 100,
         });
