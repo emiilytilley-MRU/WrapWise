@@ -122,7 +122,8 @@ function plainIdea(i: Idea): Idea {
   const idea = clean(i.idea) || i.idea;
   const words = idea.toLowerCase().split(/[^a-z0-9'-]+/).filter(Boolean);
   const tail = words.slice(-2).join(" ");
-  const terms = [...new Set([...i.searchTerms.map(clean).filter(Boolean), tail, words.slice(-1)[0] ?? ""])]
+  // (not the last word alone: "stand" matched toilet paper stands and jewellery stands)
+  const terms = [...new Set([...i.searchTerms.map(clean).filter(Boolean), tail])]
     .filter((t) => t.length > 2)
     .slice(0, 5);
   return { ...i, idea, searchTerms: terms };
@@ -136,9 +137,10 @@ function namedTeam(i: Idea): Idea {
   const team = i.interest.trim().split(/\s+/).pop()!.replace(/[^a-z0-9]/gi, "");
   if (team.length < 3) return i;
   const swap = (t: string) => t.replace(generic, team).replace(/\s+/g, " ").trim();
+  // "Oilers team hoodie": the team stays a required word (the last two words count as the product type)
   return {
     ...i,
-    idea: swap(i.idea),
+    idea: i.idea.replace(generic, `${team} team`).replace(/\s+/g, " ").trim(),
     searchTerms: [...new Set(i.searchTerms.map(swap))],
     mustInclude: [...new Set([...(i.mustInclude ?? []), team.toLowerCase()])],
   };

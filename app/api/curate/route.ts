@@ -163,6 +163,7 @@ Set "keep" to false if the product:
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
+- doesn't suit their style, gender or age by its name: a cute, pastel or cartoon-animal design (like a "Little Bear" or kawaii desk mat) for a man in his 20s, unless their interests or likes point that way. Judge the design words in the name, not just the product type
 - is for the wrong team: if they're a fan of a specific team (like the Edmonton Oilers), team gear must be THAT team's by its name. Another team's gear, or a national team (like Hockey Canada), doesn't count
 - isn't one specific product (for example a category page, a list of products, or a store page)
 - isn't a real gift on its own (spare parts, refills, straps, cables or add-ons for gear they may not own)${
