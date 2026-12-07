@@ -56,6 +56,10 @@ export async function POST(req: Request) {
     const allFeedback = (Array.isArray(person.feedback) ? person.feedback : []) as Fb[];
     const feedback = allFeedback.filter((f) => f.kind !== "like");
     const liked = allFeedback.filter((f) => f.kind === "like");
+    // Saved and liked gifts, sent by the person page (older pages only send feedback)
+    const taste: string[] = Array.isArray(person.taste)
+      ? person.taste.map(String).slice(0, 15)
+      : liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title));
 
     // Conditional: time left until the need-by date changes the kind of gifts to plan
     const timing = person.timing as { daysLeft: number; urgency: string; needBy: string } | null;
@@ -122,7 +126,7 @@ ${request ? `What the user wants this time: ${request}` : ""}
 ${avoid.length ? `Already suggested in earlier searches (suggest different things): ${avoid.join("; ")}` : ""}
 ${received.length ? `Gifts they have ALREADY RECEIVED from the user (any occasion, any year): ${received.join("; ")}. Don't plan the same kind of gift again (if they got a mug, no mugs at all). Go for different kinds of gifts, even for the same interest.` : ""}
 ${feedback.length ? `Gifts the user said were NOT right for them, and why (learn from these): ${feedback.slice(-10).map((f) => `${f.title} (${f.reason})`).join("; ")}` : ""}
-${liked.length ? `Gifts the user said "More like this" to: ${liked.slice(-10).map((f) => (f.idea ? `${f.title} (idea: ${f.idea})` : f.title)).join("; ")}. Treat these as a hint, not the whole plan: use them for AT MOST 2 of the 6 ideas, as a related but DIFFERENT product for the same interest (liked keycaps → a desk mat or wrist rest, not more keycaps). The other ideas must cover their other interests as usual. A "More like this" never overrides the variety rule below.` : ""}
+${taste.length ? `Gifts the user saved or marked "More like this" for them (shows their taste): ${taste.join("; ")}. Treat these as a hint, not the whole plan: use them for AT MOST 2 of the 6 ideas. Those ideas should be a related but DIFFERENT product for the same interest (saved keycaps → a desk mat or wrist rest). At most 1 idea may be the same kind of product, and only as a clearly different version (a different style, theme or brand), never the same item. The other ideas must cover their other interests as usual, and this never overrides the variety rule below.` : ""}
 
 Gift idea rules:
 ${

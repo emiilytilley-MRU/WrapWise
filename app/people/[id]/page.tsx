@@ -221,11 +221,22 @@ function PersonProfile() {
       .map((k) => k.product);
     // Also skip anything marked "Less like this"
     const disliked = (person.feedback ?? []).filter((f) => !isLike(f));
+    // Taste: gifts saved (♡) for this person on any occasion, plus ones marked "More like this".
+    // They guide the search, but the exact same items are never shown again.
+    const receivedUrlSet = new Set(receivedProducts.map((p) => p.url));
+    const savedProducts = kept.filter((k) => !receivedUrlSet.has(k.url)).map((k) => k.product);
+    const likedItems = (person.feedback ?? []).filter(isLike);
+    const tasteItems = [
+      ...savedProducts.map((p) => ({ title: p.title, url: p.url, idea: p.idea })),
+      ...likedItems.map((f) => ({ title: f.title, url: f.url, idea: (f as { idea?: string }).idea })),
+    ];
+    const taste = [...new Map(tasteItems.map((t) => [t.url, t])).values()].slice(0, 15);
     const skip = {
       received: [...new Set(receivedProducts.map((p) => p.url))],
       receivedItems: receivedProducts.map((p) => ({ title: p.title, url: p.url, store: p.store })),
       shown: [...new Set(seenProducts.map((p) => p.url))],
       disliked: [...new Set(disliked.map((f) => f.url))],
+      saved: taste.map((t) => ({ title: t.title, url: t.url })),
     };
     const avoid = [...new Set(seenProducts.map((p) => p.title))].slice(0, 15);
     const received = [...new Set(receivedProducts.map((p) => p.title))].slice(0, 20);
@@ -254,6 +265,7 @@ function PersonProfile() {
       timing,
       received,
       lastMinute,
+      taste: taste.map((t) => (t.idea ? `${t.title} (idea: ${t.idea})` : t.title)),
     };
 
     try {

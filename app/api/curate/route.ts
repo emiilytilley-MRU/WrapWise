@@ -74,6 +74,9 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .slice(0, 10);
     const liked = allFeedback.filter((f) => f.kind === "like");
+    const taste: string[] = Array.isArray(person.taste)
+      ? (person.taste as unknown[]).map(String).slice(0, 15)
+      : liked.slice(-10).map((f) => f.title);
     const feedbackText =
       (feedback.length
         ? `\nGifts the user said were NOT right for them (avoid anything similar): ${feedback
@@ -81,11 +84,8 @@ export async function POST(req: Request) {
             .map((f) => `${f.title} (${f.reason})`)
             .join("; ")}`
         : "") +
-      (liked.length
-        ? `\nGifts the user said "More like this" to (at most 1 of the 3 picks may be similar to these; the others still cover different interests): ${liked
-            .slice(-10)
-            .map((f) => f.title)
-            .join("; ")}`
+      (taste.length
+        ? `\nGifts the user saved or marked "More like this" for them (their taste): ${taste.join("; ")}. Use this as a light hint only: at most 1 of the 3 picks may be the same kind of product, and only if it's clearly different from these; the others still cover different interests.`
         : "");
     const about = `Name: ${person.name}
 Relationship: ${relationshipLabel(String(person.relationship ?? ""), person.relationship_detail as string | null)}${
