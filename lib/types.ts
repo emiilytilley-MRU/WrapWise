@@ -14,6 +14,7 @@ export type Person = {
   custom_occasions: string[] | null;
   feedback: Feedback[] | null;
   wishes?: Wish[] | null; // things they've said they want or need (optional, added later)
+  shared_saved?: boolean | null; // true: one saved list across every occasion (default: a list per occasion)
   created_at?: string;
 };
 

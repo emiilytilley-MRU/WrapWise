@@ -168,7 +168,10 @@ function PersonProfile() {
   const occasionSearches = searches.filter((s) => s.occasion === occasion);
   const active = occasionSearches.find((s) => s.id === activeSearchId) ?? occasionSearches[0] ?? null;
   const occasionKept = kept.filter((k) => k.occasion === occasion);
-  const keptUrls = new Set(occasionKept.map((k) => k.url));
+  // Option per person: one saved list across every occasion, or (default) a separate list per occasion
+  const sharedSaved = Boolean(person?.shared_saved);
+  const listKept = sharedSaved ? kept : occasionKept;
+  const keptUrls = new Set(listKept.map((k) => k.url));
 
   function switchOccasion(o: string) {
     setOccasion(o);
@@ -224,7 +227,9 @@ function PersonProfile() {
     // Taste: gifts saved (♡) for this person on any occasion, plus ones marked "More like this".
     // They guide the search, but the exact same items are never shown again.
     const receivedUrlSet = new Set(receivedProducts.map((p) => p.url));
-    const savedProducts = kept.filter((k) => !receivedUrlSet.has(k.url)).map((k) => k.product);
+    const savedProducts = (person.shared_saved ? kept : kept.filter((k) => k.occasion === occasion))
+      .filter((k) => !receivedUrlSet.has(k.url))
+      .map((k) => k.product);
     const likedItems = (person.feedback ?? []).filter(isLike);
     const tasteItems = [
       ...savedProducts.map((p) => ({ title: p.title, url: p.url, idea: p.idea })),
@@ -532,7 +537,7 @@ function PersonProfile() {
 
   async function toggleKeep(product: Product) {
     if (!person) return;
-    const existing = occasionKept.find((k) => k.url === product.url);
+    const existing = listKept.find((k) => k.url === product.url);
     if (existing) {
       await removeKept(existing.id);
       return;
@@ -553,6 +558,19 @@ function PersonProfile() {
       .single();
     if (keepError) setError(keepError.message);
     else setKept((prev) => [data, ...prev]);
+  }
+
+  // Turn the shared saved list on or off for this person
+  async function setSharedSaved(on: boolean) {
+    if (!person) return;
+    const { data, error: updateError } = await supabase
+      .from("people")
+      .update({ shared_saved: on })
+      .eq("id", person.id)
+      .select()
+      .single();
+    if (updateError) setError(`Couldn't change the saved list setting: ${updateError.message}`);
+    else setPerson(data);
   }
 
   // Wish list: saved on the person so every future search sees it
@@ -1418,28 +1436,58 @@ function PersonProfile() {
               <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-subheading font-semibold">
-                    Saved for {occasion}
+                    {sharedSaved ? `Saved for ${firstName}` : `Saved for ${occasion}`}
                     <InfoTip label="About saved gifts">
                       Tap ♡ on any gift to save it here. Mark it as bought to track spending against the budget, and it
                       won&apos;t be suggested again. Share the list so family and friends don&apos;t buy the same thing.
                     </InfoTip>
                   </h3>
-                  {occasionKept.length > 0 && (
-                    <ShareButton personId={person.id} occasion={occasion} label={`${firstName}'s ${occasion} list`} />
+                  {listKept.length > 0 && (
+                    <ShareButton
+                      personId={person.id}
+                      occasion={sharedSaved ? null : occasion}
+                      label={sharedSaved ? `${firstName}'s saved gifts` : `${firstName}'s ${occasion} list`}
+                    />
                   )}
                 </div>
-                {occasionKept.length === 0 ? (
+                <div className="mt-2 flex items-center gap-2 text-meta text-muted">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={sharedSaved}
+                    aria-label="One saved list for every occasion"
+                    onClick={() => setSharedSaved(!sharedSaved)}
+                    className={`relative h-5 w-9 shrink-0 rounded-full transition ${sharedSaved ? "bg-brand" : "bg-line"}`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
+                        sharedSaved ? "left-[18px]" : "left-0.5"
+                      }`}
+                    />
+                  </button>
+                  One saved list for every occasion
+                  <InfoTip label="About one saved list">
+                    On: gifts you save for any occasion show up in one list, and they all guide new searches. Handy
+                    when occasions are close together, like a birthday right before Christmas. Off: each occasion keeps
+                    its own list. Budgets always stay separate per occasion.
+                  </InfoTip>
+                </div>
+                {listKept.length === 0 ? (
                   <div className="mt-3">
                     <EmptyState
                       compact
                       icon="heart"
-                      text={`Nothing saved for ${occasion} yet. Tap ♡ on a gift to keep it here.`}
+                      text={
+                        sharedSaved
+                          ? `Nothing saved for ${firstName} yet. Tap ♡ on a gift to keep it here.`
+                          : `Nothing saved for ${occasion} yet. Tap ♡ on a gift to keep it here.`
+                      }
                       action={active ? undefined : { label: "Find gifts", onClick: () => runSearch(), disabled: step !== null }}
                     />
                   </div>
                 ) : (
                   <ul className="mt-3 space-y-3">
-                    {occasionKept.map((k) => (
+                    {listKept.map((k) => (
                       <li key={k.id} className="flex items-center gap-3">
                         {k.product.image ? (
                           <img src={k.product.image} alt="" className="h-12 w-12 rounded-lg bg-white object-contain" />
@@ -1460,6 +1508,7 @@ function PersonProfile() {
                           <p className="text-muted">
                             {storeName(k.product.store)}
                             {k.product.price !== null && ` · $${k.product.price.toFixed(2)}`}
+                            {sharedSaved && k.occasion !== occasion && ` · ${k.occasion}`}
                           </p>
                           <button
                             onClick={() => toggleBought(k)}
