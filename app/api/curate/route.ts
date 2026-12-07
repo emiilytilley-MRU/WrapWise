@@ -394,8 +394,10 @@ Reply with JSON only, in this exact shape:
       if (ids.length < 2 || ids.length > 4) continue;
       if (!ids.every((id) => scores.has(id) && items[id].price !== null && !usedInSets.has(id))) continue;
       // A set is different things that go together, never two of the same kind (two chalk bags)
+      // Two items found for the same gift idea are the same kind (two mice), whatever their names say
       const kinds = ids.map((id) => productType(items[id].title) ?? `item-${id}`);
-      if (new Set(kinds).size < kinds.length) continue;
+      const ideasIn = ids.map((id) => items[id].idea).filter(Boolean);
+      if (new Set(kinds).size < kinds.length || new Set(ideasIn).size < ideasIn.length) continue;
       const total = ids.reduce((sum, id) => sum + (items[id].price ?? 0), 0);
       if (total > plan.budgetMax) continue;
       // A set has to be a real gift for the budget: at least 40% of it ($66 of $165), unless they
@@ -453,28 +455,35 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
       const left = byScore.filter((id) => !usedInSets.has(id) && items[id].price !== null);
       const byInterest = new Map<string, number[]>();
       for (const id of left) byInterest.set(pickInterest(id), [...(byInterest.get(pickInterest(id)) ?? []), id]);
-      for (const [interest, ids] of byInterest) {
-        const pick: number[] = [];
-        let total = 0;
-        for (const id of ids) {
-          const kind = productType(items[id].title) ?? items[id].idea ?? `item-${id}`;
-          if (pick.some((p) => (productType(items[p].title) ?? items[p].idea ?? `item-${p}`) === kind)) continue;
-          if (total + (items[id].price ?? 0) > plan.budgetMax) continue;
-          pick.push(id);
-          total += items[id].price ?? 0;
-          if (pick.length >= 3) break;
+      // Try every pair and trio (the lists are short) and keep the fullest one that fits the budget
+      const kindOfSet = (id: number) => items[id].idea ?? productType(items[id].title) ?? `item-${id}`;
+      let best: { interest: string; ids: number[]; total: number } | null = null;
+      for (const [interest, all] of byInterest) {
+        if (!interest) continue;
+        const ids = all.filter((id) => (items[id].price ?? 0) >= plan.budgetMax * 0.1).slice(0, 12);
+        const combos: number[][] = [];
+        for (let a = 0; a < ids.length; a++)
+          for (let b = a + 1; b < ids.length; b++) {
+            combos.push([ids[a], ids[b]]);
+            for (let c = b + 1; c < ids.length; c++) combos.push([ids[a], ids[b], ids[c]]);
+          }
+        for (const combo of combos) {
+          if (new Set(combo.map(kindOfSet)).size < combo.length) continue; // never two mice
+          const total = combo.reduce((t, id) => t + (items[id].price ?? 0), 0);
+          if (total > plan.budgetMax || total < plan.budgetMax * 0.3) continue;
+          if (!best || combo.length > best.ids.length || (combo.length === best.ids.length && total > best.total))
+            best = { interest, ids: combo, total };
         }
-        if (pick.length >= 2 && total >= plan.budgetMax * 0.3 && interest) {
-          pick.forEach((id) => usedInSets.add(id));
-          const name = interest.replace(/\b\w/g, (c) => c.toUpperCase());
-          sets.push({
-            theme: `${name} Set`,
-            reason: `A few ${interest} gifts that go together for ${person.name}.`,
-            items: pick.map((id) => items[id]),
-            total: Math.round(total * 100) / 100,
-          });
-          break;
-        }
+      }
+      if (best) {
+        best.ids.forEach((id) => usedInSets.add(id));
+        const name = best.interest.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPc\b/g, "PC");
+        sets.push({
+          theme: `${name} Set`,
+          reason: `A few ${best.interest} gifts that go together for ${person.name}.`,
+          items: best.ids.map((id) => items[id]),
+          total: Math.round(best.total * 100) / 100,
+        });
       }
     }
 
