@@ -256,6 +256,7 @@ Gift set rules:
 - Build up to 3 gift sets. Each set is 2 or 3 products from the list that work together for one clear purpose that fits this person (for example "Cozy night in", "Race day kit", "Morning coffee ritual", "Self-care evening")
 - Every product in a set must clearly belong to the theme, based on what its name says. If you can't make a set that truly makes sense, make fewer sets (an empty list is fine)
 - The products in a set must be DIFFERENT KINDS of things that go together (a chalk bag + chalk + a brush), never two of the same kind (not two chalk bags, not two mugs)
+- A set can use one interest (a desk upgrade: desk mat + wrist rest) or mix interests around one shared moment (a cozy night in: tea + a jigsaw puzzle). Every item must clearly fit the theme by its name: never put an unrelated item in a themed set (no climbing gear in a keyboard kit)
 - Each set's total price must be $${plan.budgetMax} or less, and only use products with a known price
 - Mix stores within a set where you can
 - Don't use the same product in more than one set, and never use one of your top picks in a set
@@ -350,7 +351,8 @@ Reply with JSON only, in this exact shape:
     // Double-check every gift set: real products, known prices, within budget, no repeats
     // Gift sets never repeat the top picks (they're extra ideas, not the same gifts again)
     const usedInSets = new Set<number>(chosen.map((c) => c.id));
-    const sets: { theme: string; reason: string; items: Product[]; total: number }[] = [];
+    type SetDraft = { theme: string; reason: string; ids: number[]; total: number; mixed: boolean };
+    const drafts: SetDraft[] = [];
     for (const set of Array.isArray(curated.sets) ? curated.sets : []) {
       const ids: number[] = Array.isArray(set.ids) ? [...new Set<number>(set.ids)] : [];
       if (ids.length < 2 || ids.length > 3) continue;
@@ -360,12 +362,48 @@ Reply with JSON only, in this exact shape:
       if (new Set(kinds).size < kinds.length) continue;
       const total = ids.reduce((sum, id) => sum + (items[id].price ?? 0), 0);
       if (total > plan.budgetMax) continue;
-      ids.forEach((id) => usedInSets.add(id));
+      // Mixed sets (items from different interests, like tea + a puzzle for "Cozy night in") are
+      // allowed, but only after a separate check below confirms every item fits the theme
+      const mixed = new Set(ids.map((id) => pickInterest(id)).filter(Boolean)).size > 1;
+      drafts.push({ theme: String(set.theme ?? "Gift set"), reason: String(set.reason ?? ""), ids, total, mixed });
+    }
+
+    // Set check (only for mixed sets): a separate, strict look at whether each item clearly belongs
+    // to the set's theme. A keyboard kit with a climbing chalk pot fails; tea + a puzzle for a cozy
+    // night in passes. If the check can't run, mixed sets are left out to be safe.
+    const mixedDrafts = drafts.filter((d) => d.mixed);
+    const mixedOK = new Set<number>();
+    if (mixedDrafts.length > 0) {
+      try {
+        const checkPrompt = `You check gift sets for WrapWise. A set passes only if EVERY item clearly belongs to the set's theme, judged by the item names, and the theme describes one moment or use that all the items share.
+Fail a set if any item doesn't fit its theme (for example "Keyboard customization kit" with a climbing chalk pot fails; "Cozy night in" with loose leaf tea and a jigsaw puzzle passes; "Desk upgrade" with a desk mat and a wrist rest passes).
+
+${mixedDrafts.map((d, i) => `${i}. ${d.theme}: ${d.ids.map((id) => items[id].title).join(" + ")}`).join("\n")}
+
+Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
+        const checked = await askGemini(
+          checkPrompt,
+          s.obj({ checks: s.list(s.obj({ set: s.int(), pass: s.bool() }), 3) })
+        );
+        for (const c of Array.isArray(checked.checks) ? checked.checks : []) {
+          if (c?.pass === true && mixedDrafts[Number(c.set)]) mixedOK.add(Number(c.set));
+        }
+      } catch {
+        // No check, no mixed sets
+      }
+    }
+
+    const sets: { theme: string; reason: string; items: Product[]; total: number }[] = [];
+    for (const d of drafts) {
+      if (d.mixed && !mixedOK.has(mixedDrafts.indexOf(d))) continue;
+      // Each product in only one set (a rejected set doesn't hold on to its items)
+      if (d.ids.some((id) => usedInSets.has(id))) continue;
+      d.ids.forEach((id) => usedInSets.add(id));
       sets.push({
-        theme: String(set.theme ?? "Gift set"),
-        reason: cleanWhy(set.reason),
-        items: ids.map((id) => items[id]),
-        total: Math.round(total * 100) / 100,
+        theme: d.theme,
+        reason: cleanWhy(d.reason),
+        items: d.ids.map((id) => items[id]),
+        total: Math.round(d.total * 100) / 100,
       });
       if (sets.length >= 3) break;
     }
