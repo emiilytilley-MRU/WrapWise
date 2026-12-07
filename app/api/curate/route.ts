@@ -455,7 +455,8 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
 
     // No set from the Curator: build one from leftover gifts for the same interest (different kinds,
     // like a mouse + keycaps for PC gaming), best-scored first, 30% to 100% of the budget
-    if (sets.length === 0 && !cheapAsked) {
+    // Up to 2 sets in all: a second automatic set from what's still left
+    for (let round = 0; round < 2 && sets.length < 2 && !cheapAsked; round++) {
       const left = byScore.filter((id) => !usedInSets.has(id) && items[id].price !== null);
       // Group by interest first; then by kind of shop, so related interests can share a set
       // (keycaps for "mechanical keyboards" + a mouse for "PC gaming" from tech shops)
@@ -483,7 +484,8 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
             best = { interest, ids: combo, total };
         }
       }
-      if (best) {
+      if (!best) break;
+      {
         best.ids.forEach((id) => usedInSets.add(id));
         const AREA_SETS: Record<string, string> = { tech: "Desk Setup", sports: "Game Day", outdoor: "Adventure", food: "Treat", home: "Cozy Home", beauty: "Self-Care", grooming: "Grooming", games: "Game Night", books: "Reading", plants: "Plant Lover", art: "Creative", pets: "Pet Lover", fashion: "Style" };
         const isArea = best.interest.startsWith("area:");
@@ -491,8 +493,11 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
           ? AREA_SETS[best.interest.slice(5)] ?? "Gift"
           : best.interest.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPc\b/g, "PC");
         const about = [...new Set(best.ids.map((id) => pickInterest(id)).filter(Boolean))].join(" and ").replace(/\bpc\b/g, "PC");
+        // A second set with the same name gets named after its interests instead
+        const cap = (t: string) => t.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPc\b/g, "PC").replace(/\bAnd\b/g, "&");
+        const theme = sets.some((x) => x.theme === `${label} Set`) && about ? `${cap(about)} Set` : `${label} Set`;
         sets.push({
-          theme: `${label} Set`,
+          theme,
           reason: `A few ${about || "favourite"} gifts that go together for ${person.name}.`,
           items: best.ids.map((id) => items[id]),
           total: Math.round(best.total * 100) / 100,
