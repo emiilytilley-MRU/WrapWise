@@ -71,8 +71,9 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen, request } =
+    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen, request, debug } =
       await req.json();
+    const debugLog: Record<string, unknown>[] = [];
     // The user typed something specific this time (the feedback button's request doesn't count)
     const specific = isSpecificRequest(request);
     // "Experience gifts": classes, tickets and passes are searched like last-minute digital gifts
@@ -256,6 +257,7 @@ export async function POST(req: Request) {
         // Conditional: big-retailer results are only kept if they're still for sale
         const found = await searchTavily(query, domains, 8);
         unavailableFiltered += found.unavailable;
+        if (debug) debugLog.push({ idea: idea.idea, query, domains, kept: found.products.map((p) => `${p.title} | $${p.price}`), dropped: found.dropped });
         tavilyExtra[k] = found.products
           .filter(
             (p) =>
@@ -349,6 +351,7 @@ export async function POST(req: Request) {
     const extras = all.filter((p) => p.price !== null && p.price < budgetMax * cfg.soloShare);
 
     return NextResponse.json({
+      ...(debug ? { debug: debugLog } : {}),
       products: singles,
       bundles,
       extras,

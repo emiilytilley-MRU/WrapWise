@@ -151,7 +151,7 @@ export function availabilityFromHtml(html: string, status = 200, finalUrl = "", 
 // Some big retailers block this, so it can come back "unknown".
 async function getPagePreview(
   url: string
-): Promise<{ image: string | null; price: number | null; availability: Availability; title: string | null; isProduct: boolean | null }> {
+): Promise<{ image: string | null; price: number | null; availability: Availability; title: string | null; isProduct: boolean | null; status?: number }> {
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; WrapWise/1.0; student project)", Accept: "text/html" },
@@ -160,7 +160,7 @@ async function getPagePreview(
     });
     if (res.status === 404 || res.status === 410)
       return { image: null, price: null, availability: "unavailable", title: null, isProduct: null };
-    if (!res.ok) return { image: null, price: null, availability: "unknown", title: null, isProduct: null };
+    if (!res.ok) return { image: null, price: null, availability: "unknown", title: null, isProduct: null, status: res.status };
     const html = (await res.text()).slice(0, 400000);
 
     const rawImage = readMeta(html, ["og:image", "og:image:secure_url", "twitter:image"]);
@@ -177,6 +177,7 @@ async function getPagePreview(
       availability: availabilityFromHtml(html, res.status, res.url, url),
       title: cleanTitle(readMeta(html, ["og:title", "twitter:title"])),
       isProduct,
+      status: res.status,
     };
   } catch {
     return { image: null, price: null, availability: "unknown", title: null, isProduct: null };
@@ -190,7 +191,7 @@ export async function searchTavily(
   query: string,
   domains: string[],
   max = 6
-): Promise<{ products: Product[]; unavailable: number }> {
+): Promise<{ products: Product[]; unavailable: number; dropped?: Record<string, unknown>[] }> {
   const key = process.env.TAVILY_API_KEY;
   if (!key || domains.length === 0) return { products: [], unavailable: 0 };
 
@@ -213,6 +214,9 @@ export async function searchTavily(
 
     // Only real product pages: no category, search or "shop all" pages
     const productResults = results.filter((r) => looksLikeProductUrl(r.url));
+    const dropped: Record<string, unknown>[] = results
+      .filter((r) => !looksLikeProductUrl(r.url))
+      .map((r) => ({ title: r.title, url: r.url, reason: "not a product page" }));
 
     // Check every result's page at the same time
     const checked = await Promise.all(
@@ -243,6 +247,24 @@ export async function searchTavily(
           source: "tavily",
           score: 1,
         } as Product;
+        if (!ok) {
+          const why = !title
+            ? "no product title"
+            : preview.isProduct === false
+              ? "page isn't a product"
+              : preview.availability === "unavailable"
+                ? "live page says unavailable"
+                : price === null
+                  ? "no price found"
+                  : GONE_TEXT.test(copy)
+                    ? `gone words: ${copy.match(GONE_TEXT)?.[0]}`
+                    : MAYBE_GONE_TEXT.test(copy)
+                      ? `maybe-gone words: ${copy.match(MAYBE_GONE_TEXT)?.[0]}`
+                      : GONE_SCHEMA.test(copy)
+                        ? "schema out of stock"
+                        : "discontinued word";
+          dropped.push({ title: r.title, url: r.url, reason: why, page: preview.status ?? "error", availability: preview.availability, price, rawLength: (r.raw_content ?? "").length });
+        }
         return { product, ok, gone };
       })
     );
@@ -250,6 +272,7 @@ export async function searchTavily(
     return {
       products: checked.filter((c) => c.ok).map((c) => c.product),
       unavailable: checked.filter((c) => c.gone).length,
+      dropped,
     };
   } catch {
     return { products: [], unavailable: 0 };
