@@ -425,7 +425,12 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
     }
 
     // Only keep the "more ideas" that passed review (with their "Why this gift" notes)
-    const approved = (products ?? []).filter((p) => scores.has(indexOf(p))).map((p) => items[indexOf(p)]);
+    // Cheaper extras that passed review count too (a $25 puzzle or tea sampler is still a good idea),
+    // best-scored first
+    const approved = [...new Set([...(products ?? []), ...(extras ?? [])].map((p) => indexOf(p)))]
+      .filter((id) => scores.has(id))
+      .sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0))
+      .map((id) => items[id]);
 
     return NextResponse.json({
       intro: curated.intro ?? "",

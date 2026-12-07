@@ -128,6 +128,22 @@ function plainIdea(i: Idea): Idea {
   return { ...i, idea, searchTerms: terms };
 }
 
+// "NHL team hoodie" for an Edmonton Oilers fan finds Jets and Canucks hoodies. Put the team's name in
+// the idea and its searches, and require it in the product name.
+function namedTeam(i: Idea): Idea {
+  const generic = /\b(?:nhl|nba|nfl|mlb|cfl|mls|hockey|sports)?\s*team\b/i;
+  if (!generic.test(i.idea) || !i.interest.trim()) return i;
+  const team = i.interest.trim().split(/\s+/).pop()!.replace(/[^a-z0-9]/gi, "");
+  if (team.length < 3) return i;
+  const swap = (t: string) => t.replace(generic, team).replace(/\s+/g, " ").trim();
+  return {
+    ...i,
+    idea: swap(i.idea),
+    searchTerms: [...new Set(i.searchTerms.map(swap))],
+    mustInclude: [...new Set([...(i.mustInclude ?? []), team.toLowerCase()])],
+  };
+}
+
 // True when an idea is basically the name of a product the user already saw or saved
 function copiesKnownProduct(idea: string, titles: string[]): boolean {
   const words = (t: string) =>
@@ -304,6 +320,7 @@ Reply with JSON only, in this exact shape:
         isDigital: (lastMinute || wantsExperiences(request)) && Boolean(i.isDigital),
       }))
       .map(plainIdea)
+      .map(namedTeam)
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .filter(keepVariety(request, interestCount(person.interests)))
       // Never plan a product that was already shown or saved (copied names find only that same item)
