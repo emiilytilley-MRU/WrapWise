@@ -4,6 +4,7 @@ import { DIGITAL_WORDS, PAGE_SIZE, hasWord, loadStores, matchStore, isSkippable,
 import { audienceLabel, audienceOf, wrongAudience, type Audience } from "@/lib/audience";
 import { searchTavily } from "@/lib/tavily";
 import { feedbackRules, productType } from "@/lib/feedback";
+import { isSpecificRequest, wantsExperiences } from "@/lib/directions";
 
 export const maxDuration = 60;
 
@@ -11,6 +12,7 @@ export const maxDuration = 60;
 // perStore: the most products any one store can have in a search's results (keeps them varied)
 const NORMAL = { storesPerIdea: 6, maxStores: 18, perIdea: 4, perStore: 3, soloShare: 0.3 };
 const WIDE = { storesPerIdea: 99, maxStores: 30, perIdea: 8, perStore: 4, soloShare: 0.15 };
+const EXPERIENCE_SITES = ["eventbrite.ca", "ticketmaster.ca"];
 const MAX_TAVILY_SEARCHES = 6; // big-retailer searches per run (each uses Tavily credits)
 const PAGE_2_TIMEOUT_MS = 4500; // extra store products must never make the search much slower
 const MAX_PAIRS = 3;
@@ -69,7 +71,12 @@ function makeBundles(products: Product[], budgetMax: number): Bundle[] {
 
 export async function POST(req: Request) {
   try {
-    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen } = await req.json();
+    const { plan, excludeUrls, skip, timing, gender, ageRange, occasion, feedback, lastMinute, widen, request } =
+      await req.json();
+    // The user typed something specific this time (the feedback button's request doesn't count)
+    const specific = isSpecificRequest(request);
+    // "Experience gifts": classes, tickets and passes are searched like last-minute digital gifts
+    const experiences = wantsExperiences(request);
     // Conditional: the top-up pass looks wider (every store in the category, more products, cheaper items alone)
     const cfg = widen ? WIDE : NORMAL;
 
@@ -122,7 +129,7 @@ export async function POST(req: Request) {
     );
 
     // Conditional: "Not for them" feedback becomes firm rules (no more mugs, nothing pricier, ...)
-    const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion);
+    const skipForFeedback = feedbackRules(Array.isArray(feedback) ? feedback : [], gender, occasion, plan?.budgetMax);
     let feedbackFiltered = 0;
     let unavailableFiltered = 0; // big-retailer pages that are discontinued or gone
 
@@ -216,7 +223,7 @@ export async function POST(req: Request) {
 
     // In last-minute mode, digital ideas (gift cards, classes) go first: small shops can't send those
     const needsTavily = ideas
-      .map((idea, k) => ({ idea, k, digital: rush && Boolean(idea.isDigital) }))
+      .map((idea, k) => ({ idea, k, digital: (rush || experiences) && Boolean(idea.isDigital) }))
       .filter(({ idea, k, digital }) => (widen ? thin.has(k) || digital : rush || digital || thin.has(k) || idea.isElectronics))
       .sort((a, b) => Number(b.digital) - Number(a.digital))
       .slice(0, rush && !widen ? MAX_TAVILY_SEARCHES + 1 : MAX_TAVILY_SEARCHES);
@@ -236,7 +243,13 @@ export async function POST(req: Request) {
           })
         : Promise.resolve(),
       ...needsTavily.map(async ({ idea, k, digital }) => {
-        const domains = [...new Set(idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []))];
+        const domains = [
+          ...new Set([
+            ...idea.storeCategories.flatMap((c) => TAVILY_RETAILERS[c] ?? []),
+            // Classes, workshops and tickets live on event sites, not shops
+            ...(digital && /class|lesson|workshop|ticket|pass|experience|course/i.test(idea.idea) ? EXPERIENCE_SITES : []),
+          ]),
+        ];
         // Search for the product itself. (Adding "in store pickup" pulled store-info and category pages
         // instead of products.) Big retailers get the pickup badge below.
         const query = idea.idea;
@@ -284,6 +297,7 @@ export async function POST(req: Request) {
     // Combine so every idea is represented, with no duplicates, and no store taking over the results
     const seen = new Set<string>();
     const sameKindAsSaved: Record<string, number> = {};
+    const anyKind: Record<string, number> = {};
     const fromStore: Record<string, number> = {};
     const combined = interleave(perIdea).filter((p) => {
       fromStore[p.store] = (fromStore[p.store] ?? 0) + 1;
@@ -314,7 +328,16 @@ export async function POST(req: Request) {
         const type = productType(p.title);
         if (!type || !savedTypes.has(type)) return true;
         sameKindAsSaved[type] = (sameKindAsSaved[type] ?? 0) + 1;
-        return sameKindAsSaved[type] <= 2;
+        // ...unless the user asked for something specific this time (like "more keycaps")
+        return specific || sameKindAsSaved[type] <= 2;
+      })
+      .filter((p) => {
+        // Any one kind of product: at most 3 in the results, so one kind never fills them
+        if (specific) return true;
+        const type = productType(p.title);
+        if (!type) return true;
+        anyKind[type] = (anyKind[type] ?? 0) + 1;
+        return anyKind[type] <= 3;
       })
       .map((p) =>
         rush && p.source === "shopify" ? { ...p, shipNote: "Ships from a small online shop. Check delivery time." } : p
