@@ -101,6 +101,21 @@ function coverInterests(list: Idea[], max: number): Idea[] {
   return list.filter((i) => chosen.has(i));
 }
 
+// Fancy words make shop searches miss ("luxurious botanical bubble bath formula" finds nothing; "bubble
+// bath" finds plenty). Strip them from the idea and its search phrases, and always include the plain
+// product type (the idea's last two words) as a search phrase.
+const FANCY = /\b(luxurious|luxury|artisan(al)?|premium|gourmet|deluxe|high[- ]end|single[- ]origin|handcrafted|hand[- ]crafted|elegant|exquisite|curated|botanical|formula|collection|tasting)\b/gi;
+function plainIdea(i: Idea): Idea {
+  const clean = (t: string) => t.replace(FANCY, " ").replace(/\s+/g, " ").trim();
+  const idea = clean(i.idea) || i.idea;
+  const words = idea.toLowerCase().split(/[^a-z0-9'-]+/).filter(Boolean);
+  const tail = words.slice(-2).join(" ");
+  const terms = [...new Set([...i.searchTerms.map(clean).filter(Boolean), tail, words.slice(-1)[0] ?? ""])]
+    .filter((t) => t.length > 2)
+    .slice(0, 5);
+  return { ...i, idea, searchTerms: terms };
+}
+
 // True when an idea is basically the name of a product the user already saw or saved
 function copiesKnownProduct(idea: string, titles: string[]): boolean {
   const words = (t: string) =>
@@ -210,7 +225,8 @@ ${
 `
     : ""
 }- If "what the user wants this time" is given, it comes FIRST and wins over every other rule here: every idea must fit it (for example "something for his car" means car gifts, "no makeup" means no makeup ideas, "cheaper options" means ideas well under the budget). Their interests still guide the details, and saved or liked gifts never override it
-- BUDGET: plan ideas that make good use of the budget (most ideas should typically cost about 40% to 100% of it), unless they asked for cheaper. With a big budget, plan bigger or premium gifts (quality gear, a premium version, a full kit), not small accessories. Small add-ons are fine only as 1 or 2 of the 8 ideas
+- BUDGET: plan ideas that make good use of the budget (most ideas should typically cost about 40% to 100% of it), unless they asked for cheaper. With a big budget, plan bigger gifts (quality gear, a full kit, a set), not small accessories. Small add-ons are fine only as 1 or 2 of the 8 ideas
+- PLAIN WORDS: write each idea as the plain product type in 2 to 4 words, the way shops name products ("bubble bath", "loose leaf tea sampler", "dark chocolate bar set", "plant pot", "watering can", "jigsaw puzzle"). Never add words like luxurious, luxury, artisan, artisanal, premium, gourmet, deluxe, high-end, single origin, handcrafted or elegant: a better gift comes from picking a better product, not from fancier words
 - Give exactly 8 ideas, spread across their interests (1 or 2 each)
 - Write each idea as a kind of product in plain words ("coiled keyboard cable", "Oilers bottle opener"), never a store's full product name with brand, model or colour
 - VARIETY: unless "what the user wants this time" names one specific product or interest (asking for "more like the gifts I liked" does NOT count), every idea must be a DIFFERENT KIND of gift. Never two of the same product type (not two wallets, not two bags, not two candles). Aim for a mix like: something to wear or carry, something for a hobby, something for their home or desk, and a treat or experience, each tied to an interest. When their interests include fashion, style or clothing, include at least one clothing idea (sweater, hoodie, scarf, jacket), and when they include accessories, at most two accessory ideas
@@ -275,6 +291,7 @@ Reply with JSON only, in this exact shape:
         mustInclude: Array.isArray(i.mustInclude) ? i.mustInclude.map((w) => String(w).toLowerCase()) : [],
         isDigital: (lastMinute || wantsExperiences(request)) && Boolean(i.isDigital),
       }))
+      .map(plainIdea)
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .filter(keepVariety(request, interestCount(person.interests)))
       // Never plan a product that was already shown or saved (copied names find only that same item)
