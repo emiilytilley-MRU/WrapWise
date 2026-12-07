@@ -12,6 +12,100 @@ function readMeta(html: string, names: string[]): string | null {
   return null;
 }
 
+// ---- Is this a real product page? ----
+// Big retailers put each product on its own page with a clear address. Category pages,
+// search pages and "shop all" lists also show up in search results, and those aren't gifts.
+const PRODUCT_URL: Record<string, RegExp> = {
+  "bestbuy.ca": /\/product\//i,
+  "canadiantire.ca": /\/pdp\//i,
+  "sportchek.ca": /\/pdp\//i,
+  "atmosphere.ca": /\/pdp\//i,
+  "memoryexpress.com": /\/products\/mx/i,
+  "mec.ca": /\/product\//i,
+  "sephora.com": /\/product\//i,
+  "homedepot.ca": /\/product\//i,
+  "rona.ca": /\/product\//i,
+  "staples.ca": /\/products\//i,
+  "shoppersdrugmart.ca": /\/p\//i,
+};
+const LISTING_URL =
+  /\/(category|categories|c|collections?|search|brands?|shop-by[^/]*|deals?|sale|clearance|gifts?|gift-ideas|lp|list|lists|browse|departments?|pages|blogs?|articles?|stores?|help|flyer|promotions?)(\/|$|\?)|[?&](q|query|search|text)=/i;
+
+function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+export function looksLikeProductUrl(url: string): boolean {
+  const site = siteOf(url);
+  let path = "";
+  try {
+    const u = new URL(url);
+    path = u.pathname + u.search;
+  } catch {
+    return false;
+  }
+  if (path === "/" || path === "") return false;
+  const known = Object.keys(PRODUCT_URL).find((d) => site === d || site.endsWith(`.${d}`));
+  if (known) return PRODUCT_URL[known].test(path);
+  // Shopify-style stores: /collections/x/products/y is fine
+  if (/\/products?\/[^/]+/i.test(path)) return true;
+  return !LISTING_URL.test(path);
+}
+
+// Titles that aren't a product name (page templates, store pages, lists)
+const BAD_TITLE =
+  /\b(template|untitled|page not found|404|shop all|shop by|results for|search results|category|collection|best sellers|new arrivals|deals|gift ideas|gift guide)\b|^(home|shop|products?)$/i;
+
+export function cleanTitle(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const t = raw
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .split(/ \| | - (Best Buy|Canadian Tire|Staples|Sephora|Indigo|Sport Chek|London Drugs)\b/i)[0]
+    .trim();
+  if (t.length < 4 || BAD_TITLE.test(t)) return null;
+  return t;
+}
+
+// Is the page itself a product page? (Only when we could read the page.)
+function pageIsProduct(html: string): boolean | null {
+  const ogType = readMeta(html, ["og:type"]);
+  if (ogType && /product/i.test(ogType)) return true;
+  if (/"@type"\s*:\s*"Product"/i.test(html)) return true;
+  if (ogType) return false;
+  return null;
+}
+
+// Price from the page's product data, e.g. "price": "349.99"
+function jsonLdPrice(html: string): number | null {
+  const m = html.match(/"price"\s*:\s*"?(\d[\d,]*(?:\.\d{1,2})?)"?/i);
+  if (!m) return null;
+  const n = parseFloat(m[1].replace(/,/g, ""));
+  return n > 0 ? n : null;
+}
+
+// Price from page text. Skips amounts that aren't the product's price,
+// like "free shipping on orders over $99", "save $20" or "earn up to $188 CT Money".
+const NOT_PRICE_BEFORE = /(over|orders?|save|saving|off|earn|up to|shipping|free|from|reward|money|bonus|points?|was|reg\.?|regular|min\.?|minimum|spend|get|plus)\s*:?\s*$/i;
+const NOT_PRICE_AFTER = /^\s*(off|ct money|in rewards|back|savings?|or more|\+)/i;
+export function textPrice(text: string): number | null {
+  const re = /\$\s?(\d[\d,]*(?:\.\d{2})?)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index);
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 16);
+    if (NOT_PRICE_BEFORE.test(before) || NOT_PRICE_AFTER.test(after)) continue;
+    const n = parseFloat(m[1].replace(/,/g, ""));
+    if (n > 0) return n;
+  }
+  return null;
+}
+
 // Words stores use when a product can't be bought any more.
 // "This item is no longer available" is exactly what Best Buy shows for discontinued products.
 // Clear wording that the product itself is gone (wins over anything else on the page)
@@ -57,30 +151,35 @@ export function availabilityFromHtml(html: string, status = 200, finalUrl = "", 
 // Some big retailers block this, so it can come back "unknown".
 async function getPagePreview(
   url: string
-): Promise<{ image: string | null; price: number | null; availability: Availability }> {
+): Promise<{ image: string | null; price: number | null; availability: Availability; title: string | null; isProduct: boolean | null }> {
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; WrapWise/1.0; student project)", Accept: "text/html" },
       signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
       redirect: "follow",
     });
-    if (res.status === 404 || res.status === 410) return { image: null, price: null, availability: "unavailable" };
-    if (!res.ok) return { image: null, price: null, availability: "unknown" };
+    if (res.status === 404 || res.status === 410)
+      return { image: null, price: null, availability: "unavailable", title: null, isProduct: null };
+    if (!res.ok) return { image: null, price: null, availability: "unknown", title: null, isProduct: null };
     const html = (await res.text()).slice(0, 400000);
 
     const rawImage = readMeta(html, ["og:image", "og:image:secure_url", "twitter:image"]);
     const image = rawImage ? new URL(rawImage.replace(/&amp;/g, "&"), url).toString() : null;
 
     const rawPrice = readMeta(html, ["product:price:amount", "og:price:amount"]);
-    const price = rawPrice ? parseFloat(rawPrice.replace(/[^0-9.]/g, "")) : null;
+    const metaPrice = rawPrice ? parseFloat(rawPrice.replace(/[^0-9.]/g, "")) : null;
+    const price = metaPrice && metaPrice > 0 ? metaPrice : jsonLdPrice(html);
+    const isProduct = pageIsProduct(html);
 
     return {
       image,
-      price: price && price > 0 ? price : null,
+      price,
       availability: availabilityFromHtml(html, res.status, res.url, url),
+      title: cleanTitle(readMeta(html, ["og:title", "twitter:title"])),
+      isProduct,
     };
   } catch {
-    return { image: null, price: null, availability: "unknown" };
+    return { image: null, price: null, availability: "unknown", title: null, isProduct: null };
   }
 }
 
@@ -112,37 +211,45 @@ export async function searchTavily(
     const data = await res.json();
     const results: { title: string; url: string; content?: string; raw_content?: string | null }[] = data.results ?? [];
 
+    // Only real product pages: no category, search or "shop all" pages
+    const productResults = results.filter((r) => looksLikeProductUrl(r.url));
+
     // Check every result's page at the same time
     const checked = await Promise.all(
-      results.map(async (r) => {
-        const match = r.content?.match(/\$\s?(\d[\d,]*(?:\.\d{2})?)/);
-        const textPrice = match ? parseFloat(match[1].replace(/,/g, "")) : null;
+      productResults.map(async (r) => {
         const preview = await getPagePreview(r.url);
-        const price = preview.price ?? (textPrice && textPrice > 0 ? textPrice : null);
         const copy = `${r.content ?? ""} ${r.raw_content ?? ""}`;
+        // Price: the page's own data first. Page text is only a backup: Tavily's copy of the
+        // whole page, never the short search snippet (snippets often show shipping or promo amounts).
+        const fromText = textPrice(r.raw_content ?? "");
+        const price = preview.price ?? fromText;
+        const title = preview.title ?? cleanTitle(r.title);
 
         let ok: boolean;
-        if (preview.availability === "unavailable") ok = false;
-        else if (preview.availability === "available") ok = true;
-        // Couldn't tell from the live page: trust it only with a price and no "gone" words anywhere
-        else ok = price !== null && !GONE_TEXT.test(copy) && !MAYBE_GONE_TEXT.test(copy) && !GONE_SCHEMA.test(copy);
+        if (!title || preview.isProduct === false) ok = false;
+        else if (preview.availability === "unavailable") ok = false;
+        else if (preview.availability === "available") ok = price !== null;
+        // Couldn't read the live page: trust it only with a price and no "gone" words anywhere
+        else ok = price !== null && !GONE_TEXT.test(copy) && !MAYBE_GONE_TEXT.test(copy) && !GONE_SCHEMA.test(copy) && !/\bdiscontinued\b/i.test(copy);
 
+        // Counted as "no longer for sale" only when that's the reason it was dropped
+        const gone = !ok && Boolean(title) && preview.isProduct !== false && price !== null;
         const product = {
-          title: r.title.split(" | ")[0].trim(),
-          store: new URL(r.url).hostname.replace(/^www\./, ""),
+          title: title ?? r.title,
+          store: siteOf(r.url),
           price,
           url: r.url,
           image: preview.image,
           source: "tavily",
           score: 1,
         } as Product;
-        return { product, ok };
+        return { product, ok, gone };
       })
     );
 
     return {
       products: checked.filter((c) => c.ok).map((c) => c.product),
-      unavailable: checked.filter((c) => !c.ok).length,
+      unavailable: checked.filter((c) => c.gone).length,
     };
   } catch {
     return { products: [], unavailable: 0 };

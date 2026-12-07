@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import InfoTip from "@/components/InfoTip";
 import type { GiftSearch, KeptGift, Person, Product } from "@/lib/types";
+import { storeName } from "@/lib/stores";
 
 const supabase = createClient();
 
@@ -220,7 +221,7 @@ export default function ShareDialog({ person, occasions, kept, searches, hiddenU
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-meta font-medium">{i.product.title}</span>
                         <span className="block text-meta text-muted">
-                          {i.product.store}
+                          {storeName(i.product.store)}
                           {i.product.price !== null && ` · $${i.product.price.toFixed(2)}`}
                           {i.saved && " · ♥ saved"}
                         </span>

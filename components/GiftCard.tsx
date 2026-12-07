@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Product } from "@/lib/types";
 import InfoTip from "@/components/InfoTip";
+import { storeName } from "@/lib/stores";
 
 const REASONS = ["Already has it", "Not their style", "Wrong gender", "Wrong interest", "Too expensive", "Too generic"];
 
@@ -61,7 +62,7 @@ export default function GiftCard({ product, reason, kept = false, liked = false,
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-brand shadow-sm">
               <GiftIcon className="h-8 w-8" />
             </div>
-            <p className="text-meta font-semibold text-ink">{product.store}</p>
+            <p className="text-meta font-semibold text-ink">{storeName(product.store)}</p>
             <p className="text-meta text-muted">View photo on store site</p>
           </div>
         )}
@@ -104,7 +105,7 @@ export default function GiftCard({ product, reason, kept = false, liked = false,
         >
           {product.title}
         </a>
-        <p className="text-muted">{product.store}</p>
+        <p className="text-muted">{storeName(product.store)}</p>
         <p className="font-semibold text-accent">{price}</p>
         {product.shipNote && <p className="text-meta text-muted">⏱ {product.shipNote}</p>}
         {(reason || product.why) && (

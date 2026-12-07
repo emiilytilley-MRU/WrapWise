@@ -159,3 +159,27 @@ export const TAVILY_RETAILERS: Record<string, string[]> = {
   baby: ["snugglebugz.ca", "toysrus.ca"],
   pets: ["petvalu.ca", "petsmart.ca"],
 };
+
+// Display names for big retailers (their products are stored by web address, like "bestbuy.ca")
+const RETAILER_NAMES: Record<string, string> = {
+  "sephora.com": "Sephora", "shoppersdrugmart.ca": "Shoppers Drug Mart", "well.ca": "Well.ca",
+  "aritzia.com": "Aritzia", "simons.ca": "Simons", "roots.com": "Roots", "indigo.ca": "Indigo",
+  "staples.ca": "Staples", "bookoutlet.ca": "BookOutlet", "sportchek.ca": "Sport Chek",
+  "prohockeylife.com": "Pro Hockey Life", "sportinglife.ca": "Sporting Life", "runningroom.com": "Running Room",
+  "lululemon.com": "lululemon", "golftown.com": "Golf Town", "bestbuy.ca": "Best Buy",
+  "canadacomputers.com": "Canada Computers", "memoryexpress.com": "Memory Express", "londondrugs.com": "London Drugs",
+  "dbrand.com": "dbrand", "visions.ca": "Visions Electronics", "canadiantire.ca": "Canadian Tire",
+  "leevalley.com": "Lee Valley", "structube.com": "Structube", "urbanbarn.com": "Urban Barn",
+  "kitchenstuffplus.com": "Kitchen Stuff Plus", "purdys.com": "Purdys", "rogerschocolates.com": "Rogers' Chocolates",
+  "bernardcallebaut.com": "Bernard Callebaut", "birks.com": "Birks", "mejuri.com": "Mejuri",
+  "peoplesjewellers.com": "Peoples Jewellers", "401games.ca": "401 Games", "toysrus.ca": "Toys\"R\"Us",
+  "goldenacre.ca": "Golden Acre", "homedepot.ca": "Home Depot", "rona.ca": "RONA", "deserres.ca": "DeSerres",
+  "currys.com": "Currys", "michaels.com": "Michaels", "mec.ca": "MEC", "altitude-sports.com": "Altitude Sports",
+  "campersvillage.com": "Campers Village", "atmosphere.ca": "Atmosphere", "snugglebugz.ca": "Snuggle Bugz",
+  "petvalu.ca": "Pet Valu", "petsmart.ca": "PetSmart",
+};
+
+// The store name to show people ("Best Buy", not "bestbuy.ca")
+export function storeName(store: string): string {
+  return RETAILER_NAMES[store.replace(/^www\./, "")] ?? store;
+}

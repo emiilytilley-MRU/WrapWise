@@ -22,6 +22,7 @@ const URGENCY: Record<Timing["urgency"], { label: string; className: string }> =
 };
 import { isLike } from "@/lib/types";
 import type { Feedback, GiftSearch, GiftSet, KeptGift, Person, Pick, Plan, Product, SearchStats, Wish, WrapIdea } from "@/lib/types";
+import { storeName } from "@/lib/stores";
 import AgentPanel from "@/components/AgentPanel";
 import { WrapIdeas, WrappingSettings, budgetSplit } from "@/components/Wrapping";
 import ShareButton from "@/components/ShareButton";
@@ -1445,7 +1446,7 @@ function PersonProfile() {
                             {k.product.title}
                           </a>
                           <p className="text-muted">
-                            {k.product.store}
+                            {storeName(k.product.store)}
                             {k.product.price !== null && ` · $${k.product.price.toFixed(2)}`}
                           </p>
                           <button
