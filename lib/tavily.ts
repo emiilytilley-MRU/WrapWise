@@ -27,6 +27,8 @@ const PRODUCT_URL: Record<string, RegExp> = {
   "rona.ca": /\/product\//i,
   "staples.ca": /\/products\//i,
   "shoppersdrugmart.ca": /\/p\//i,
+  "altitude-sports.com": /\/p\//i,
+  "canadacomputers.com": /\/(product|en\/[^/]+\/\d+)/i,
 };
 const LISTING_URL =
   /\/(category|categories|c|collections?|search|brands?|shop-by[^/]*|deals?|sale|clearance|gifts?|gift-ideas|lp|list|lists|browse|departments?|pages|blogs?|articles?|stores?|help|flyer|promotions?)(\/|$|\?)|[?&](q|query|search|text)=/i;
@@ -66,10 +68,49 @@ export function cleanTitle(raw: string | null | undefined): string | null {
     .replace(/&amp;/g, "&")
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
-    .split(/ \| | - (Best Buy|Canadian Tire|Staples|Sephora|Indigo|Sport Chek|London Drugs)\b/i)[0]
+    .split(/ \| | [-–] (Best Buy|Canadian Tire|Staples|Sephora|Indigo|Sport ?Chek|London Drugs|MEC|Altitude Sports|Canada Computers|Memory Express|Simons|Roots|Aritzia|Lee Valley|Structube|Home Depot|RONA|Michaels|DeSerres|Pet Valu|PetSmart|Toys"?R"?Us|Shoppers Drug Mart|Purdys)\b/i)[0]
     .trim();
   if (t.length < 4 || BAD_TITLE.test(t)) return null;
   return t;
+}
+
+// A product name from its web address, when the page title is junk ("General PDP Template"):
+// ".../pdp/fanatics-edmonton-oilers-hoodie-0882961p.html" -> "Fanatics Edmonton Oilers Hoodie"
+export function titleFromUrl(url: string): string | null {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    const slug = [...parts].reverse().find((p) => /[a-z]-[a-z]/i.test(p) && p.length > 8);
+    if (!slug) return null;
+    const words = slug
+      .replace(/\.html?$/i, "")
+      .split("-")
+      .filter((w) => w && !/^\d+[a-z]?$/i.test(w) && !/^[a-z]*\d{4,}[a-z]*$/i.test(w));
+    if (words.length < 2) return null;
+    return cleanTitle(words.slice(0, 10).map((w) => w[0].toUpperCase() + w.slice(1)).join(" "));
+  } catch {
+    return null;
+  }
+}
+
+// Tavily's copy of whole product pages (it can read pages that block our own check). Used for the
+// price and "Add to cart" / out-of-stock wording when the store won't let us read the page.
+async function extractPages(urls: string[], key: string): Promise<Map<string, string>> {
+  const pages = new Map<string, string>();
+  if (urls.length === 0) return pages;
+  try {
+    const res = await fetch("https://api.tavily.com/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ urls: urls.slice(0, 10), extract_depth: "basic", format: "text" }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return pages;
+    const data = await res.json();
+    for (const r of data.results ?? []) if (r?.url && r?.raw_content) pages.set(String(r.url), String(r.raw_content));
+  } catch {
+    // Extraction is a bonus: without it, those products just aren't shown
+  }
+  return pages;
 }
 
 // Is the page itself a product page? (Only when we could read the page.)
@@ -207,7 +248,7 @@ export async function searchTavily(
       body: JSON.stringify({
         query,
         include_domains: domains,
-        max_results: max,
+        max_results: Math.max(max, 10),
         search_depth: "basic",
         include_raw_content: true, // Tavily's copy of each page, used when the store blocks our check
       }),
@@ -225,15 +266,24 @@ export async function searchTavily(
       .map((r) => ({ title: r.title, url: r.url, reason: "not a product page" }));
 
     // Check every result's page at the same time
+    const previews = await Promise.all(productResults.map((r) => getPagePreview(r.url)));
+    // Pages we couldn't read ourselves (stores often block this): get Tavily's copy of them instead
+    const needCopy = productResults.filter((r, i) => !(r.raw_content ?? "").trim() && (previews[i].price === null || previews[i].availability === "unknown"));
+    const copies = await extractPages(needCopy.map((r) => r.url), key);
+
     const checked = await Promise.all(
-      productResults.map(async (r) => {
-        const preview = await getPagePreview(r.url);
-        const copy = `${r.content ?? ""} ${r.raw_content ?? ""}`;
-        // Price: the page's own data first. Page text is only a backup: Tavily's copy of the
-        // whole page, never the short search snippet (snippets often show shipping or promo amounts).
-        const fromText = textPrice(r.raw_content ?? "");
+      productResults.map(async (r, i) => {
+        const preview = previews[i];
+        const raw = (r.raw_content ?? "").trim() || copies.get(r.url) || "";
+        const copy = `${r.content ?? ""} ${raw}`;
+        // Price: the page's own data first. Page text is only a backup: a full copy of the page,
+        // never the short search snippet (snippets often show shipping or promo amounts).
+        const fromText = textPrice(raw);
         const price = preview.price ?? fromText;
-        const title = preview.title ?? cleanTitle(r.title);
+        const title = preview.title ?? cleanTitle(r.title) ?? titleFromUrl(r.url);
+        // A known product address beats a page that doesn't label itself as a product
+        const knownProduct = Object.entries(PRODUCT_URL).some(([d, re]) => siteOf(r.url).endsWith(d) && re.test(r.url));
+        if (knownProduct && preview.isProduct === false) preview.isProduct = null;
 
         let ok: boolean;
         if (!title || preview.isProduct === false) ok = false;
@@ -244,7 +294,7 @@ export async function searchTavily(
         else
           ok =
             price !== null &&
-            BUYABLE_TEXT.test(r.raw_content ?? "") &&
+            BUYABLE_TEXT.test(raw) &&
             !GONE_TEXT.test(copy) &&
             !MAYBE_GONE_TEXT.test(copy) &&
             !GONE_SCHEMA.test(copy) &&
@@ -274,12 +324,12 @@ export async function searchTavily(
                     ? `gone words: ${copy.match(GONE_TEXT)?.[0]}`
                     : MAYBE_GONE_TEXT.test(copy)
                       ? `maybe-gone words: ${copy.match(MAYBE_GONE_TEXT)?.[0]}`
-                      : !BUYABLE_TEXT.test(r.raw_content ?? "") && preview.availability !== "available"
+                      : !BUYABLE_TEXT.test(raw) && preview.availability !== "available"
                         ? "no sign it can be bought"
                       : GONE_SCHEMA.test(copy)
                         ? "schema out of stock"
                         : "discontinued word";
-          dropped.push({ title: r.title, url: r.url, reason: why, page: preview.status ?? "error", availability: preview.availability, price, rawLength: (r.raw_content ?? "").length });
+          dropped.push({ title: r.title, url: r.url, reason: why, page: preview.status ?? "error", availability: preview.availability, price, rawLength: raw.length, copied: copies.has(r.url) });
         }
         return { product, ok, gone };
       })
