@@ -335,15 +335,26 @@ function PersonProfile() {
       // and cheaper items on their own. Then review everything together.
       const firstResults = new Map([...picks.map((pk) => pk.product), ...products].map((p) => [p.url, p]));
       const firstStores = new Set([...firstResults.values()].map((p) => p.store));
-      const thinResults = picks.length < 3 || firstResults.size < 6 || firstStores.size < 3;
+      // Also thin when the gifts cover fewer than 4 of their interests (all PC gear for someone who also
+      // loves hockey and climbing): then the top-up looks further for the interests that found nothing
+      const interestOfIdea = new Map((plan.ideas ?? []).map((i) => [i.idea, i.interest.toLowerCase()]));
+      const coveredInterests = new Set(
+        [...firstResults.values()].map((p) => interestOfIdea.get(p.idea ?? "")).filter(Boolean)
+      );
+      const allInterests = new Set((plan.ideas ?? []).map((i) => i.interest.toLowerCase()));
+      const fewInterests = coveredInterests.size < Math.min(4, allInterests.size);
+      const thinResults = picks.length < 3 || firstResults.size < 6 || firstStores.size < 3 || fewInterests;
       let toppedUp = false;
       if (thinResults) {
         setLookingFurther(true);
         setStep("more");
         try {
           const firstPass = [...(scout.products ?? []), ...extras];
+          // When it's about variety, only the interests that found nothing are searched again
+          const missing = (plan.ideas ?? []).filter((i) => !coveredInterests.has(i.interest.toLowerCase()));
+          const widerPlan = fewInterests && missing.length > 0 ? { ...plan, ideas: missing } : plan;
           const wider = await postJSON("/api/scout", {
-            plan,
+            plan: widerPlan,
             // Only new products: skip what this search already found
             skip: { ...skip, shown: firstPass.map((p) => p.url) },
             timing,
@@ -700,7 +711,17 @@ function PersonProfile() {
     ...(active?.picks ?? []).map((p) => p.product.url),
     ...(active?.sets ?? []).flatMap((set) => set.items.map((p) => p.url)),
   ]);
-  const moreIdeas = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
+  // More ideas take turns between gift ideas (one keyboard thing, one hockey thing, one climbing
+  // thing...) so a long run of the same kind never fills the list
+  const moreIdeas = (() => {
+    const left = (active?.products ?? []).filter((p) => !shownUrls.has(p.url) && !hiddenUrls.has(p.url));
+    const groups = new Map<string, Product[]>();
+    for (const p of left) groups.set(p.idea ?? p.url, [...(groups.get(p.idea ?? p.url) ?? []), p]);
+    const out: Product[] = [];
+    for (let round = 0; out.length < left.length; round++)
+      for (const g of groups.values()) if (g[round]) out.push(g[round]);
+    return out;
+  })();
   const currentWrap = isAllSaved ? 0 : wrapFor(person, occasion);
   // The wrap step only shows when wrapping is on, and "looking further" only when the top-up runs
   const steps = STEPS.filter((s) => (s.key !== "wrap" || currentWrap > 0) && (s.key !== "more" || lookingFurther));

@@ -264,7 +264,8 @@ export async function POST(req: Request) {
       // Every idea gets a big-box search (1-2 stores each), alongside the small shops
       // (The top-up search for thin results skips big-box stores: they were already searched once,
       // and searching them again only made searches slower)
-      .filter(() => !widen)
+      // The top-up searches big stores too, but only for the few ideas it's given
+      .filter(() => !widen || ideas.length <= 4)
       .sort((a, b) => Number(b.digital) - Number(a.digital))
       .slice(0, rush ? MAX_TAVILY_SEARCHES_RUSH : MAX_TAVILY_SEARCHES);
 
