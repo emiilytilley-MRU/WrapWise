@@ -456,8 +456,13 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
     // No set from the Curator: build one from leftover gifts for the same interest (different kinds,
     // like a mouse + keycaps for PC gaming), best-scored first, 30% to 100% of the budget
     // Up to 2 sets in all: a second automatic set from what's still left
-    for (let round = 0; round < 2 && sets.length < 2 && !cheapAsked; round++) {
-      const left = byScore.filter((id) => !usedInSets.has(id) && items[id].price !== null);
+    const buildSet = (reusePicks: boolean): boolean => {
+      // Normally from gifts that aren't already shown in a top pick or a set; as a last resort
+      // (no set at all), top picks may be reused so a small search still gets a set
+      const inASet = new Set(sets.flatMap((x) => x.items.map((it) => items.indexOf(it))));
+      const left = byScore.filter(
+        (id) => items[id].price !== null && !inASet.has(id) && (reusePicks || !usedInSets.has(id))
+      );
       // Group by interest first; then by kind of shop, so related interests can share a set
       // (keycaps for "mechanical keyboards" + a mouse for "PC gaming" from tech shops)
       const byInterest = new Map<string, number[]>();
@@ -484,7 +489,7 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
             best = { interest, ids: combo, total };
         }
       }
-      if (!best) break;
+      if (!best) return false;
       {
         best.ids.forEach((id) => usedInSets.add(id));
         const AREA_SETS: Record<string, string> = { tech: "Desk Setup", sports: "Game Day", outdoor: "Adventure", food: "Treat", home: "Cozy Home", beauty: "Self-Care", grooming: "Grooming", games: "Game Night", books: "Reading", plants: "Plant Lover", art: "Creative", pets: "Pet Lover", fashion: "Style" };
@@ -503,7 +508,10 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
           total: Math.round(best.total * 100) / 100,
         });
       }
-    }
+      return true;
+    };
+    for (let round = 0; round < 2 && sets.length < 2 && !cheapAsked; round++) if (!buildSet(false)) break;
+    if (sets.length === 0 && !cheapAsked) buildSet(true);
 
     // Only keep the "more ideas" that passed review (with their "Why this gift" notes)
     // Cheaper extras that passed review count too (a $25 puzzle or tea sampler is still a good idea),
