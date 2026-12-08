@@ -344,7 +344,11 @@ export async function searchTavily(
         const nameForPrice = cleanTitle(r.title) ?? titleFromUrl(r.url) ?? r.title;
         const fromText = titledPrice(raw, nameForPrice);
         const saleWas = fromText !== null ? saleWasFor(raw, nameForPrice, fromText) : undefined;
-        const price = preview.price ?? fromText;
+        // Best Buy and SportChek load the real price with scripts, and their page text is full of other
+        // prices (sponsored items, marketplace sellers): a $72.99 headphone stand showed as $19.99. For
+        // them, only a price from the page's own data counts; no price means the item is left out.
+        const textPriceUnsafe = /(^|\.)(bestbuy\.ca|sportchek\.ca)$/i.test(siteOf(r.url));
+        const price = preview.price ?? (textPriceUnsafe ? null : fromText);
         const title = preview.title ?? cleanTitle(r.title) ?? titleFromUrl(r.url);
         // A known product address beats a page that doesn't label itself as a product
         const knownProduct = Object.entries(PRODUCT_URL).some(([d, re]) => siteOf(r.url).endsWith(d) && re.test(r.url));
