@@ -263,6 +263,9 @@ export function matchStore(
     if (/do not (order|remove)|add[- ]on\b|\bdeposit\b|\bplaceholder\b|shipping protection|^_/.test(title)) continue;
     const extra = `${tags} ${p.product_type ?? ""}`.toLowerCase();
 
+    // A gift card idea only matches actual gift cards (not a "Steam Power" board game)
+    if (/gift ?card|e-?gift/i.test(idea) && !/gift ?card|giftcard|e-?gift/i.test(title)) continue;
+
     // If the idea is themed (like the Oilers), the product's NAME must say so. Store tags are too loose
     // ("NHL" on a Hockey Canada hoodie), so only the name and product type count.
     if (mustInclude.length > 0 && !mustInclude.some((w) => hasThemeWord(`${title} ${p.product_type ?? ""}`, w))) continue;

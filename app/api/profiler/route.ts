@@ -136,13 +136,16 @@ function namedTeam(i: Idea): Idea {
   if (!generic.test(i.idea) || !i.interest.trim()) return i;
   const team = i.interest.trim().split(/\s+/).pop()!.replace(/[^a-z0-9]/gi, "");
   if (team.length < 3) return i;
+  // Already names the team ("Oilers team hoodie"): just make the team the only required word
+  if (new RegExp(`\\b${team}\\b`, "i").test(i.idea)) return { ...i, mustInclude: [team.toLowerCase()] };
   const swap = (t: string) => t.replace(generic, team).replace(/\s+/g, " ").trim();
   // "Oilers team hoodie": the team stays a required word (the last two words count as the product type)
   return {
     ...i,
     idea: i.idea.replace(generic, `${team} team`).replace(/\s+/g, " ").trim(),
     searchTerms: [...new Set(i.searchTerms.map(swap))],
-    mustInclude: [...new Set([...(i.mustInclude ?? []), team.toLowerCase()])],
+    // Only the team's name counts: "hockey" or "nhl" would let in Hockey Canada and other teams' gear
+    mustInclude: [team.toLowerCase()],
   };
 }
 
@@ -323,6 +326,12 @@ Reply with JSON only, in this exact shape:
       }))
       .map(plainIdea)
       .map(namedTeam)
+      // Generic words never count as a theme ("hockey", "nhl" in an Oilers idea let in other teams)
+      .map((i: Idea) => {
+        const generic = /^(nhl|nba|nfl|mlb|cfl|mls|hockey|sports|team|jersey|hoodie)$/i;
+        const themed = (i.mustInclude ?? []).filter((w) => !generic.test(w));
+        return themed.length > 0 && themed.length < (i.mustInclude ?? []).length ? { ...i, mustInclude: themed } : i;
+      })
       .filter((i: Idea) => i.idea && i.searchTerms.length > 0)
       .filter(keepVariety(request, interestCount(person.interests)))
       // Never plan a product that was already shown or saved (copied names find only that same item)
