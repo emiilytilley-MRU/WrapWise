@@ -164,7 +164,7 @@ Set "keep" to false if the product:
 - matches one of their dislikes
 - doesn't suit the relationship (for a coworker, keep it professional)
 - doesn't fit what the user wants this time, when that's given (it comes first)
-- doesn't suit their style, gender or age by its name: a cute, pastel or cartoon-animal design (like a "Little Bear" or kawaii desk mat) for a man in his 20s, unless their interests or likes point that way. Judge the design words in the name, not just the product type
+- doesn't suit their style, gender or age by its name: a cute, pastel or cartoon-animal design (like a "Little Bear" or kawaii desk mat, or keycaps or gear in a sweet or pastel colourway whose name says so, like "Patisserie", "Sakura", "Bubblegum", "Strawberry", "Milk Tea", "Pastel" or "Pink") for a man in his 20s, unless their interests or likes point that way. Judge the design words in the name, not just the product type
 - only shares a word with the idea but is a different thing (a board game called "Steam Power" for a Steam gift card or PC gaming idea)
 - is for the wrong team: if they're a fan of a specific team (like the Edmonton Oilers), team gear must be THAT team's by its name. Another team's gear, or a national team (like Hockey Canada), doesn't count
 - isn't one specific product (for example a category page, a list of products, or a store page)
@@ -407,7 +407,9 @@ Reply with JSON only, in this exact shape:
       if (total > plan.budgetMax) continue;
       // A set has to be a real gift for the budget: at least 40% of it ($66 of $165), unless they
       // asked for cheaper. A $33 set on a $165 budget isn't using the budget.
-      if (!cheapAsked && !specificAsk && total < plan.budgetMax * 0.3) continue;
+      if (!cheapAsked && !specificAsk && total < plan.budgetMax * 0.4) continue;
+      // No tiny filler in a set (a $6.88 stand next to a $60 mouse pad on a $175 budget)
+      if (!cheapAsked && ids.some((id) => (items[id].price ?? 0) < plan.budgetMax * 0.1)) continue;
       // Mixed sets (items from different interests, like tea + a puzzle for "Cozy night in") are
       // allowed, but only after a separate check below confirms every item fits the theme
       const mixed = new Set(ids.map((id) => pickInterest(id)).filter(Boolean)).size > 1;
@@ -473,7 +475,8 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
       const kindOfSet = (id: number) => items[id].idea ?? productType(items[id].title) ?? `item-${id}`;
       let best: { interest: string; ids: number[]; total: number } | null = null;
       for (const [interest, all] of byInterest) {
-        if (!interest) continue;
+        // Only real interests or real kinds of shop (items with no known idea never get grouped together)
+        if (!interest || interest.startsWith("area:idea:")) continue;
         const ids = all.filter((id) => (items[id].price ?? 0) >= plan.budgetMax * 0.1).slice(0, 12);
         const combos: number[][] = [];
         for (let a = 0; a < ids.length; a++)
@@ -484,7 +487,7 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
         for (const combo of combos) {
           if (new Set(combo.map(kindOfSet)).size < combo.length) continue; // never two mice
           const total = combo.reduce((t, id) => t + (items[id].price ?? 0), 0);
-          if (total > plan.budgetMax || total < plan.budgetMax * 0.3) continue;
+          if (total > plan.budgetMax || total < plan.budgetMax * 0.45) continue;
           const better = !best || combo.length > best.ids.length || (combo.length === best.ids.length && total > best.total);
           if (better)
             best = { interest, ids: combo, total };
@@ -501,7 +504,9 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
         const about = [...new Set(best.ids.map((id) => pickInterest(id)).filter(Boolean))].join(" and ").replace(/\bpc\b/g, "PC");
         // A second set with the same name gets named after its interests instead
         const cap = (t: string) => t.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPc\b/g, "PC").replace(/\bAnd\b/g, "&");
-        const theme = sets.some((x) => x.theme === `${label} Set`) && about ? `${cap(about)} Set` : `${label} Set`;
+        let theme = `${label} Set`;
+        if (sets.some((x) => x.theme === theme) && about) theme = `${cap(about)} Set`;
+        if (sets.some((x) => x.theme === theme)) theme = `More ${label} Gifts`;
         sets.push({
           theme,
           reason: `A few ${about || "favourite"} gifts that go together for ${person.name}.`,
@@ -512,7 +517,8 @@ Reply with JSON only: { "checks": [ { "set": 0, "pass": true } ] }`;
       return true;
     };
     for (let round = 0; round < 2 && sets.length < 2 && !cheapAsked; round++) if (!buildSet(false)) break;
-    if (sets.length === 0 && !cheapAsked) buildSet(true);
+    // Still under 2 sets: top picks may be reused (never an item already in a set)
+    for (let round = 0; round < 2 && sets.length < 2 && !cheapAsked; round++) if (!buildSet(true)) break;
 
     // Only keep the "more ideas" that passed review (with their "Why this gift" notes)
     // Cheaper extras that passed review count too (a $25 puzzle or tea sampler is still a good idea),
