@@ -158,6 +158,7 @@ Score each product from 1 to 10. A high score means it is clearly connected to o
 Judge only what the product name actually says. Don't imagine features that aren't in the name (a plain sweater is not hockey gear, even if a hockey fan could wear it).
 Clothing is a good gift when it suits their style, interests or gender (sweaters, hoodies, scarves, toques, jackets). Only shoes and fitted items with tricky sizing (like jeans or dress shirts) score a little lower, unless their interests are about fashion.
 Variety is good: never mark a product down just because it's a different kind of gift than the others.
+A product whose type plainly belongs to one of their interests IS connected, even if it's simple: a desk mat, mouse pad, wrist rest or headphone stand for "desk setup" or "PC gaming", keycaps for "mechanical keyboards", a chalk bag for "rock climbing". Keep these unless another rule below applies. When in doubt, keep it: the Gift Curator picks the best ones later.
 Set "keep" to false if the product:
 - isn't connected to their interests, wish list, style or what the user wants this time, based on its name (plain basics with nothing special, like a plain headband or plain socks, don't count; a quality sweater for someone into fashion does)
 - matches one of their dislikes
